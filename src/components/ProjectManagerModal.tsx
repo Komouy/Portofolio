@@ -1,213 +1,42 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Project, GitHubRepo } from '../types';
 import { DEFAULT_PORTFOLIO_PROJECTS } from '../constants/translations';
+import {
+  MAX_ATTEMPTS_BEFORE_LOCK,
+  clearLockoutState,
+  getFailedAttempts,
+  getLockoutState,
+  recordFailedAttempt,
+  updateAdminPin,
+  verifyPin
+} from '../utils/adminAuth';
+import {
+  PROJECT_LIMITS,
+  SanitizedProjectPayload,
+  estimateProjectsStorageBytes,
+  formatBytes,
+  normalizeTitleKey,
+  parseImportedProjectsJson
+} from '../utils/projectValidation';
+import {
+  isFirebaseConfigured,
+  saveProjectsToFirebase,
+  signInAdminWithGoogle,
+  signOutFirebaseAdmin,
+  subscribeFirebaseAuth
+} from '../utils/firebaseProjects';
+import { ProjectForm } from './ProjectForm';
 
-interface ProjectManagerModalProps {
+export interface ProjectManagerModalProps {
   isAuthOpen: boolean;
   onCloseAuth: () => void;
   isManagerOpen: boolean;
   onCloseManager: () => void;
   projects: Project[];
-  onUpdateProjects: (updated: Project[]) => void;
+  onUpdateProjects: (updated: Project[]) => boolean | void;
   onUnlock?: () => void;
   onLock?: () => void;
   showToast: (msg: string) => void;
-}
-
-// Domain-specific cryptographic salt to prevent rainbow-table and dictionary attacks
-const SALT_PREFIX = 'kadalapi_foxrunner_sec_';
-const SALT_SUFFIX = '_201007_komouy_vault_v3';
-
-// Salted SHA-256 for default admin PIN '201007'
-// Raw text before hash: 'kadalapi_foxrunner_sec_201007_201007_komouy_vault_v3'
-const DEFAULT_PIN_HASH = '1fcb3454cedfa317bdf688646689ea4af24a2f1b0bd5a7b2684943dab2d1daa6';
-const LEGACY_PIN_HASH = '707ff98bce3074eaf5e77a679353b1091999b5b76b7e5f1d4c26f10a04b62107';
-
-/** Anti-Brute Force Lockout Constants */
-const MAX_ATTEMPTS_BEFORE_LOCK = 3;
-const COOLDOWN_TIER_1 = 30; // 30 seconds
-const COOLDOWN_TIER_2 = 120; // 2 minutes
-const COOLDOWN_TIER_3 = 300; // 5 minutes
-
-function getLockoutState(): { isLocked: boolean; remainingSec: number } {
-  try {
-    const until = parseInt(sessionStorage.getItem('kd_admin_lockout') || '0', 10);
-    const now = Date.now();
-    if (until > now) {
-      return { isLocked: true, remainingSec: Math.ceil((until - now) / 1000) };
-    }
-  } catch (_) {}
-  return { isLocked: false, remainingSec: 0 };
-}
-
-function recordFailedAttempt(): number {
-  try {
-    const cur = parseInt(sessionStorage.getItem('kd_admin_attempts') || '0', 10) + 1;
-    sessionStorage.setItem('kd_admin_attempts', cur.toString());
-    let duration = 0;
-    if (cur >= 5) duration = COOLDOWN_TIER_3;
-    else if (cur >= 4) duration = COOLDOWN_TIER_2;
-    else if (cur >= 3) duration = COOLDOWN_TIER_1;
-
-    if (duration > 0) {
-      const until = Date.now() + duration * 1000;
-      sessionStorage.setItem('kd_admin_lockout', until.toString());
-      return duration;
-    }
-    return 0;
-  } catch (_) {
-    return 0;
-  }
-}
-
-function clearLockoutState() {
-  try {
-    sessionStorage.removeItem('kd_admin_attempts');
-    sessionStorage.removeItem('kd_admin_lockout');
-  } catch (_) {}
-}
-
-/**
- * Pure JS SHA-256 fallback algorithm to guarantee consistent cryptographic hashing
- * even on insecure origins (HTTP local IPs) where crypto.subtle is restricted.
- */
-function pureSha256(ascii: string): string {
-  function rightRotate(value: number, amount: number) {
-    return (value >>> amount) | (value << (32 - amount));
-  }
-  const asciiBitLength = ascii.length * 8;
-  const words: number[] = [];
-  const hash = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  const k = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-  ];
-
-  for (let i = 0; i < asciiBitLength; i += 8) {
-    words[i >> 5] |= (ascii.charCodeAt(i / 8) & 0xff) << (24 - (i % 32));
-  }
-  words[asciiBitLength >> 5] |= 0x80 << (24 - (asciiBitLength % 32));
-  words[(((asciiBitLength + 64) >> 9) << 4) + 15] = asciiBitLength;
-
-  const w = new Array(64);
-  for (let i = 0; i < words.length; i += 16) {
-    let [a, b, c, d, e, f, g, h] = hash;
-    for (let j = 0; j < 64; j++) {
-      if (j < 16) {
-        w[j] = words[i + j] | 0;
-      } else {
-        const gamma0 = rightRotate(w[j - 15], 7) ^ rightRotate(w[j - 15], 18) ^ (w[j - 15] >>> 3);
-        const gamma1 = rightRotate(w[j - 2], 17) ^ rightRotate(w[j - 2], 19) ^ (w[j - 2] >>> 10);
-        w[j] = (w[j - 16] + gamma0 + w[j - 7] + gamma1) | 0;
-      }
-      const ch = (e & f) ^ (~e & g);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const sigma0 = rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22);
-      const sigma1 = rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25);
-      const t1 = (h + sigma1 + ch + k[j] + w[j]) | 0;
-      const t2 = (sigma0 + maj) | 0;
-      h = g;
-      g = f;
-      f = e;
-      e = (d + t1) | 0;
-      d = c;
-      c = b;
-      b = a;
-      a = (t1 + t2) | 0;
-    }
-    hash[0] = (hash[0] + a) | 0;
-    hash[1] = (hash[1] + b) | 0;
-    hash[2] = (hash[2] + c) | 0;
-    hash[3] = (hash[3] + d) | 0;
-    hash[4] = (hash[4] + e) | 0;
-    hash[5] = (hash[5] + f) | 0;
-    hash[6] = (hash[6] + g) | 0;
-    hash[7] = (hash[7] + h) | 0;
-  }
-
-  let result = '';
-  for (let i = 0; i < 8; i++) {
-    for (let j = 3; j >= 0; j--) {
-      const byte = (hash[i] >> (8 * j)) & 255;
-      result += (byte < 16 ? '0' : '') + byte.toString(16);
-    }
-  }
-  return result;
-}
-
-async function rawSha256(ascii: string): Promise<string> {
-  if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {
-    try {
-      const buf = new TextEncoder().encode(ascii);
-      const hash = await crypto.subtle.digest('SHA-256', buf);
-      return Array.from(new Uint8Array(hash))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    } catch (e) {}
-  }
-  return pureSha256(ascii);
-}
-
-/** Compute salted SHA-256 for admin PIN */
-async function hashPin(pin: string): Promise<string> {
-  const salted = `${SALT_PREFIX}${pin.trim()}${SALT_SUFFIX}`;
-  return rawSha256(salted);
-}
-
-/** Verify PIN against stored hash with backward-compatibility auto-upgrade */
-async function verifyPin(pin: string): Promise<boolean> {
-  const trimmed = pin.trim();
-  const saltedHash = await hashPin(trimmed);
-  const storedHash = localStorage.getItem('portfolio_admin_pin_hash') || DEFAULT_PIN_HASH;
-
-  if (saltedHash === storedHash) {
-    return true;
-  }
-
-  // Backward compatibility migration from legacy unsalted hash:
-  if (storedHash === LEGACY_PIN_HASH) {
-    const rawLegacy = await rawSha256(trimmed);
-    if (rawLegacy === LEGACY_PIN_HASH) {
-      localStorage.setItem('portfolio_admin_pin_hash', saltedHash);
-      return true;
-    }
-  }
-  return false;
-}
-
-/** URL Sanitizer: adds https:// if protocol is omitted */
-function sanitizeUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return `https://${trimmed}`;
-}
-
-/** Check if string is a valid HTTP/HTTPS URL */
-function isValidHttpUrl(str: string): boolean {
-  if (!str) return true; // Optional URL is valid when empty
-  try {
-    const url = new URL(str);
-    return url.protocol === 'http:' || url.protocol === 'https:';
-  } catch (_) {
-    return false;
-  }
-}
-
-/** Normalize image path so static assets and external/data URLs display cleanly */
-function normalizeImagePath(src: string): string {
-  if (!src) return '';
-  const s = src.trim();
-  if (s.startsWith('http://') || s.startsWith('https://') || s.startsWith('data:') || s.startsWith('/')) {
-    return s;
-  }
-  return '/' + s;
 }
 
 export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
@@ -228,32 +57,65 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const pinInputRef = useRef<HTMLInputElement>(null);
 
-  // Manager state
+  // Manager navigation & inline states
   const [activeTab, setActiveTab] = useState<'active' | 'github' | 'create'>('active');
   const [editingProjId, setEditingProjId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [activeQuery, setActiveQuery] = useState('');
+
+  // Inline Change PIN panel state
+  const [isPinPanelOpen, setIsPinPanelOpen] = useState(false);
+  const [oldPin, setOldPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [pinPanelError, setPinPanelError] = useState('');
+  const [isUpdatingPin, setIsUpdatingPin] = useState(false);
 
   // GitHub import state
   const [githubRepos, setGithubRepos] = useState<GitHubRepo[]>([]);
   const [ghLoading, setGhLoading] = useState(false);
   const [ghError, setGhError] = useState('');
+  const [ghQuery, setGhQuery] = useState('');
+  const ghAbortRef = useRef<AbortController | null>(null);
 
-  // New manual project state
-  const [newTitle, setNewTitle] = useState('');
-  const [newDesc, setNewDesc] = useState('');
-  const [newGithub, setNewGithub] = useState('');
-  const [newDemo, setNewDemo] = useState('');
-  const [newImage, setNewImage] = useState('');
-  const [newTags, setNewTags] = useState<string[]>([]);
-  const [newTagInput, setNewTagInput] = useState('');
+  // Firebase Auth state (only used when Firebase is configured)
+  const firebaseReady = isFirebaseConfigured();
+  const [fbUserEmail, setFbUserEmail] = useState<string | null>(null);
+  const [fbAuthBusy, setFbAuthBusy] = useState(false);
 
-  // Edit project state
-  const [editTitle, setEditTitle] = useState('');
-  const [editDesc, setEditDesc] = useState('');
-  const [editGithub, setEditGithub] = useState('');
-  const [editDemo, setEditDemo] = useState('');
-  const [editImage, setEditImage] = useState('');
-  const [editTags, setEditTags] = useState<string[]>([]);
-  const [editTagInput, setEditTagInput] = useState('');
+  useEffect(() => {
+    if (!firebaseReady) return;
+    return subscribeFirebaseAuth((user) => {
+      setFbUserEmail(user?.email ?? null);
+    });
+  }, [firebaseReady]);
+
+  const handleGoogleLogin = async () => {
+    setFbAuthBusy(true);
+    const res = await signInAdminWithGoogle();
+    setFbAuthBusy(false);
+    if (!res.ok) {
+      showToast(res.error || 'Gagal login Google.');
+      return;
+    }
+    showToast(`Login Google berhasil (${res.email || 'Admin'}).`);
+    const syncRes = await saveProjectsToFirebase(projects);
+    if (!syncRes.ok && syncRes.error) {
+      showToast(syncRes.error);
+    }
+  };
+
+  const handleGoogleLogout = async () => {
+    setFbAuthBusy(true);
+    await signOutFirebaseAdmin();
+    setFbAuthBusy(false);
+    showToast('Sesi Google Cloud Auth ditutup.');
+  };
+
+  // Storage usage estimate
+  const storageBytes = useMemo(() => estimateProjectsStorageBytes(projects), [projects]);
+  const storageNearLimit = storageBytes > PROJECT_LIMITS.STORAGE_SOFT_LIMIT_BYTES * 0.85;
 
   // Check lockout on auth modal open and setup live countdown
   useEffect(() => {
@@ -282,28 +144,36 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     return () => clearInterval(timer);
   }, [isAuthOpen]);
 
-  // Reset edit state when manager modal closes
+  // Reset transient UI state when manager modal closes
   useEffect(() => {
     if (!isManagerOpen) {
       setEditingProjId(null);
+      setConfirmDeleteId(null);
+      setConfirmReset(false);
+      setIsPinPanelOpen(false);
+      setPinPanelError('');
+      setOldPin('');
+      setNewPin('');
+      setConfirmNewPin('');
+      ghAbortRef.current?.abort();
     }
   }, [isManagerOpen]);
 
   // Inactivity Auto-Lock (10 minutes) while manager is active
   useEffect(() => {
     if (!isManagerOpen) return;
-    let timer: any;
+    let timer: ReturnType<typeof setTimeout>;
     const resetTimer = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (onLock) onLock();
+        onLock?.();
         onCloseManager();
         showToast('Sesi otomatis dikunci demi keamanan (tidak ada aktivitas 10 menit).');
       }, 10 * 60 * 1000);
     };
 
     resetTimer();
-    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'] as const;
     events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
 
     return () => {
@@ -311,66 +181,6 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
   }, [isManagerOpen, onLock, onCloseManager, showToast]);
-
-  // Image compression & validation helper
-  const compressImage = (file: File, callback: (dataUrl: string) => void) => {
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      showToast('Gagal: File harus berupa gambar.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      showToast('Gagal: Ukuran file maksimal 10MB.');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onerror = () => {
-      showToast('Gagal membaca file gambar.');
-    };
-    reader.onload = (e) => {
-      const raw = e.target?.result as string;
-      if (!raw) return;
-
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxDim = 800;
-          let w = img.width;
-          let h = img.height;
-          if (w > maxDim || h > maxDim) {
-            if (w > h) {
-              h = Math.round((h * maxDim) / w);
-              w = maxDim;
-            } else {
-              w = Math.round((w * maxDim) / h);
-              h = maxDim;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, w);
-          canvas.height = Math.max(1, h);
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, w, h);
-            const compressed = canvas.toDataURL('image/jpeg', 0.82);
-            callback(compressed);
-            showToast('Gambar berhasil diunggah.');
-          } else {
-            callback(raw);
-          }
-        } catch (err) {
-          console.error(err);
-          callback(raw);
-        }
-      };
-      img.onerror = () => {
-        showToast('Format gambar rusak atau tidak didukung.');
-      };
-      img.src = raw;
-    };
-    reader.readAsDataURL(file);
-  };
 
   // Auth form submit with brute-force protection, lockout & crypto delay
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -390,7 +200,6 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     }
 
     setIsVerifying(true);
-    // 400ms computational delay to deter automated console brute-force scripts
     await new Promise((resolve) => setTimeout(resolve, 400));
 
     const isValid = await verifyPin(pin);
@@ -401,13 +210,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       setPinInput('');
       setAuthError('');
       onCloseAuth();
-      if (onUnlock) {
-        onUnlock();
-      }
+      onUnlock?.();
       showToast('Akses pemilik terverifikasi.');
     } else {
       const lockedDuration = recordFailedAttempt();
-      const attempts = parseInt(sessionStorage.getItem('kd_admin_attempts') || '1', 10);
+      const attempts = getFailedAttempts() || 1;
       setPinInput('');
 
       if (lockedDuration > 0) {
@@ -421,273 +228,339 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     }
   };
 
-  // Fetch GitHub repos
-  const fetchGitHub = async () => {
+  // Fetch GitHub repos with localStorage cache (15m TTL) + rate-limit fallback
+  const GH_CACHE_KEY = 'kd_gh_repos_cache_v1';
+  const GH_CACHE_TTL_MS = 15 * 60 * 1000;
+
+  const readGitHubCache = (): { repos: GitHubRepo[]; isFresh: boolean } | null => {
+    try {
+      const raw = localStorage.getItem(GH_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.repos) && typeof parsed.ts === 'number') {
+        return {
+          repos: parsed.repos,
+          isFresh: Date.now() - parsed.ts < GH_CACHE_TTL_MS
+        };
+      }
+    } catch {}
+    return null;
+  };
+
+  const fetchGitHub = useCallback(async (forceRefresh = false) => {
+    const cached = readGitHubCache();
+    if (!forceRefresh && cached?.isFresh && cached.repos.length > 0) {
+      setGithubRepos(cached.repos);
+      setGhError('');
+      return;
+    }
+
+    ghAbortRef.current?.abort();
+    const controller = new AbortController();
+    ghAbortRef.current = controller;
+
     setGhLoading(true);
     setGhError('');
     try {
-      const res = await fetch('https://api.github.com/users/Komouy/repos?sort=pushed&per_page=40');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const res = await fetch('https://api.github.com/users/Komouy/repos?sort=pushed&per_page=40', {
+        signal: controller.signal,
+        headers: { Accept: 'application/vnd.github+json' }
+      });
+
+      if (res.status === 403 || res.status === 429) {
+        const resetHeader = res.headers.get('x-ratelimit-reset');
+        const resetTimeStr = resetHeader
+          ? new Date(parseInt(resetHeader, 10) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : null;
+        const rateMsg = resetTimeStr
+          ? `Limit akses GitHub API tercapai (HTTP ${res.status}). Coba lagi sekitar pukul ${resetTimeStr} atau gunakan tab "+ Tambah Manual".`
+          : `Limit akses GitHub API tercapai (HTTP ${res.status}). Coba beberapa saat lagi atau gunakan tab "+ Tambah Manual".`;
+
+        if (cached && cached.repos.length > 0) {
+          setGithubRepos(cached.repos);
+          showToast('Limit GitHub API tercapai — menampilkan data cache terakhir.');
+          return;
+        }
+        throw new Error(rateMsg);
+      }
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setGithubRepos(Array.isArray(data) ? data : []);
+      const repos = Array.isArray(data) ? data : [];
+      setGithubRepos(repos);
+      try {
+        localStorage.setItem(GH_CACHE_KEY, JSON.stringify({ ts: Date.now(), repos }));
+      } catch {}
     } catch (err: any) {
-      setGhError('Gagal memuat dari GitHub: ' + (err?.message || 'Error'));
+      if (err?.name === 'AbortError') return;
+      setGhError(err?.message || 'Gagal memuat dari GitHub.');
     } finally {
-      setGhLoading(false);
+      if (!controller.signal.aborted) {
+        setGhLoading(false);
+      }
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
-    if (isManagerOpen && activeTab === 'github' && !githubRepos.length) {
-      fetchGitHub();
+    if (isManagerOpen && activeTab === 'github' && githubRepos.length === 0) {
+      void fetchGitHub();
     }
-  }, [isManagerOpen, activeTab]);
+  }, [isManagerOpen, activeTab, githubRepos.length, fetchGitHub]);
 
-  // Helper for adding user-inputted tags (supports Enter or comma-separated)
-  const addTags = (
-    rawInput: string,
-    currentTags: string[],
-    setTags: (tags: string[]) => void,
-    clearInput: () => void
-  ) => {
-    const tokens = rawInput
-      .split(/[,，]/)
-      .map((t) => t.trim())
-      .filter((t) => t.length > 0 && t.length <= 30);
-
-    if (tokens.length === 0) return;
-
-    const merged = [...currentTags];
-    for (const tok of tokens) {
-      if (!merged.includes(tok)) {
-        merged.push(tok);
+  // Safe commit helper with storage budget check
+  const commitProjectsUpdate = useCallback(
+    (nextProjects: Project[]): boolean => {
+      const nextBytes = estimateProjectsStorageBytes(nextProjects);
+      if (nextBytes > PROJECT_LIMITS.STORAGE_SOFT_LIMIT_BYTES) {
+        showToast(
+          `Gagal: Total data (${formatBytes(nextBytes)}) melebihi batas aman penyimpanan browser. Gunakan tautan gambar eksternal atau hapus gambar lama.`
+        );
+        return false;
       }
-    }
-    setTags(merged);
-    clearInput();
-  };
+      const res = onUpdateProjects(nextProjects);
+      return res !== false;
+    },
+    [onUpdateProjects, showToast]
+  );
 
-  // Start editing a project
-  const handleStartEdit = (proj: Project) => {
-    setEditingProjId(proj.id);
-    setEditTitle(proj.title);
-    setEditDesc(proj.description);
-    setEditGithub(proj.githubUrl || '');
-    setEditDemo(proj.demoUrl || '');
-    setEditImage(proj.image || '');
-    setEditTags(Array.isArray(proj.tags) ? [...proj.tags] : []);
-    setEditTagInput('');
-  };
+  // Create manual project
+  const handleAddManual = useCallback(
+    (payload: SanitizedProjectPayload): boolean => {
+      const newProj: Project = {
+        id: `custom_${Date.now()}`,
+        title: payload.title,
+        description: payload.description,
+        githubUrl: payload.githubUrl,
+        demoUrl: payload.demoUrl,
+        image: payload.image,
+        tags: payload.tags,
+        source: 'custom'
+      };
 
-  // Save edited project with validation
-  const handleSaveEdit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingProjId) return;
-
-    const title = editTitle.trim();
-    const desc = editDesc.trim();
-
-    if (!title) {
-      showToast('Gagal: Nama proyek tidak boleh kosong.');
-      return;
-    }
-    if (!desc) {
-      showToast('Gagal: Deskripsi proyek tidak boleh kosong.');
-      return;
-    }
-
-    const cleanGithub = sanitizeUrl(editGithub);
-    const cleanDemo = sanitizeUrl(editDemo);
-
-    if (cleanGithub && !isValidHttpUrl(cleanGithub)) {
-      showToast('Tautan GitHub tidak valid (contoh: https://github.com/user/repo).');
-      return;
-    }
-    if (cleanDemo && !isValidHttpUrl(cleanDemo)) {
-      showToast('Tautan Demo tidak valid (contoh: https://domain.com).');
-      return;
-    }
-
-    const cleanTags = editTags.length > 0 ? editTags : ['Project'];
-
-    const updated = projects.map((p) => {
-      if (p.id === editingProjId) {
-        return {
-          ...p,
-          title,
-          description: desc,
-          githubUrl: cleanGithub,
-          demoUrl: cleanDemo,
-          image: editImage.trim(),
-          tags: cleanTags
-        };
+      const ok = commitProjectsUpdate([...projects, newProj]);
+      if (ok) {
+        showToast(`Proyek "${payload.title}" berhasil ditambahkan!`);
+        setActiveTab('active');
       }
-      return p;
-    });
+      return ok;
+    },
+    [projects, commitProjectsUpdate, showToast]
+  );
 
-    onUpdateProjects(updated);
-    setEditingProjId(null);
-    showToast(`Perubahan "${title}" berhasil disimpan!`);
-  };
+  // Save edited project
+  const handleSaveEdit = useCallback(
+    (projId: string, payload: SanitizedProjectPayload): boolean => {
+      const updated = projects.map((p) =>
+        p.id === projId
+          ? {
+              ...p,
+              title: payload.title,
+              description: payload.description,
+              githubUrl: payload.githubUrl,
+              demoUrl: payload.demoUrl,
+              image: payload.image,
+              tags: payload.tags
+            }
+          : p
+      );
 
-  // Delete project
-  const handleDelete = (proj: Project) => {
-    if (confirm(`Hapus proyek "${proj.title}" dari portofolio? Tindakan ini dapat dibatalkan dengan "Reset ke Bawaan".`)) {
+      const ok = commitProjectsUpdate(updated);
+      if (ok) {
+        setEditingProjId(null);
+        showToast(`Perubahan "${payload.title}" berhasil disimpan!`);
+      }
+      return ok;
+    },
+    [projects, commitProjectsUpdate, showToast]
+  );
+
+  // Reorder project
+  const handleMoveProject = useCallback(
+    (idx: number, direction: -1 | 1) => {
+      const targetIdx = idx + direction;
+      if (targetIdx < 0 || targetIdx >= projects.length) return;
+      const next = [...projects];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      commitProjectsUpdate(next);
+    },
+    [projects, commitProjectsUpdate]
+  );
+
+  // Delete project (confirmed inline)
+  const handleConfirmDelete = useCallback(
+    (proj: Project) => {
       const updated = projects.filter((p) => p.id !== proj.id);
-      onUpdateProjects(updated);
-      showToast(`Proyek "${proj.title}" telah dihapus.`);
-    }
-  };
+      if (commitProjectsUpdate(updated)) {
+        setConfirmDeleteId(null);
+        if (editingProjId === proj.id) setEditingProjId(null);
+        showToast(`Proyek "${proj.title}" telah dihapus.`);
+      }
+    },
+    [projects, editingProjId, commitProjectsUpdate, showToast]
+  );
 
-  // Create manual project with validation
-  const handleAddManual = (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = newTitle.trim();
-    const desc = newDesc.trim();
+  // Check if a GitHub repo is already active (exact match, no substring false-positives)
+  const isRepoActive = useCallback(
+    (repo: GitHubRepo) => {
+      const repoLower = repo.name.toLowerCase();
+      const repoUrlLower = repo.html_url.toLowerCase();
+      const repoTitleKey = normalizeTitleKey(repo.name);
 
-    if (!title) {
-      showToast('Gagal: Nama proyek wajib diisi.');
-      return;
-    }
-    if (!desc) {
-      showToast('Gagal: Deskripsi proyek wajib diisi.');
-      return;
-    }
-
-    const cleanGithub = sanitizeUrl(newGithub);
-    const cleanDemo = sanitizeUrl(newDemo);
-
-    if (cleanGithub && !isValidHttpUrl(cleanGithub)) {
-      showToast('Tautan GitHub tidak valid (contoh: https://github.com/user/repo).');
-      return;
-    }
-    if (cleanDemo && !isValidHttpUrl(cleanDemo)) {
-      showToast('Tautan Demo tidak valid (contoh: https://domain.com).');
-      return;
-    }
-
-    const cleanTags = newTags.length > 0 ? newTags : ['Project'];
-
-    const newProj: Project = {
-      id: 'custom_' + Date.now(),
-      title,
-      description: desc,
-      githubUrl: cleanGithub,
-      demoUrl: cleanDemo,
-      image: newImage.trim(),
-      tags: cleanTags,
-      source: 'custom'
-    };
-
-    onUpdateProjects([...projects, newProj]);
-    showToast(`Proyek "${title}" berhasil ditambahkan!`);
-
-    // Reset form
-    setNewTitle('');
-    setNewDesc('');
-    setNewGithub('');
-    setNewDemo('');
-    setNewImage('');
-    setNewTags([]);
-    setNewTagInput('');
-    setActiveTab('active');
-  };
+      return projects.some(
+        (p) =>
+          p.id === `gh_${repo.name}` ||
+          p.repoName?.toLowerCase() === repoLower ||
+          p.githubUrl?.toLowerCase().replace(/\/+$/, '') === repoUrlLower ||
+          normalizeTitleKey(p.title) === repoTitleKey
+      );
+    },
+    [projects]
+  );
 
   // Add from GitHub with duplicate check
-  const handleAddFromGitHub = (repo: GitHubRepo) => {
-    const formattedTitle = repo.name.replace(/[-_]/g, ' ');
-    const exists = projects.some(
-      (p) =>
-        p.id === 'gh_' + repo.name ||
-        (p.repoName && p.repoName.toLowerCase() === repo.name.toLowerCase()) ||
-        p.title.toLowerCase().replace(/[^a-z0-9]/g, '') === formattedTitle.toLowerCase().replace(/[^a-z0-9]/g, '')
-    );
+  const handleAddFromGitHub = useCallback(
+    (repo: GitHubRepo) => {
+      const formattedTitle = repo.name.replace(/[-_]/g, ' ');
+      if (isRepoActive(repo)) {
+        showToast(`Proyek "${formattedTitle}" sudah ada di portofolio!`);
+        return;
+      }
 
-    if (exists) {
-      showToast(`Proyek "${formattedTitle}" sudah ada di portofolio!`);
+      const descText = repo.description || `Proyek repositori open-source ${repo.name} oleh Komouy.`;
+      const langText = repo.language || 'Code';
+
+      const newProj: Project = {
+        id: `gh_${repo.name}`,
+        repoName: repo.name,
+        title: formattedTitle,
+        description: descText,
+        tags: [langText, ...(repo.topics || []).slice(0, 3)].filter(Boolean),
+        githubUrl: repo.html_url,
+        demoUrl: repo.homepage || '',
+        image: `https://opengraph.githubassets.com/1/Komouy/${repo.name}`,
+        source: 'github'
+      };
+
+      if (commitProjectsUpdate([...projects, newProj])) {
+        showToast(`Proyek "${formattedTitle}" berhasil dimasukkan!`);
+      }
+    },
+    [isRepoActive, projects, commitProjectsUpdate, showToast]
+  );
+
+  // Inline Change PIN submit
+  const handleChangePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isUpdatingPin) return;
+    setIsUpdatingPin(true);
+    setPinPanelError('');
+
+    const result = await updateAdminPin(oldPin, newPin, confirmNewPin);
+    setIsUpdatingPin(false);
+
+    if (!result.ok) {
+      setPinPanelError(result.error || 'Gagal memperbarui PIN.');
       return;
     }
 
-    const descText = repo.description || `Proyek repositori open-source ${repo.name} oleh Komouy.`;
-    const langText = repo.language || 'Code';
-
-    const newProj: Project = {
-      id: 'gh_' + repo.name,
-      repoName: repo.name,
-      title: formattedTitle,
-      description: descText,
-      tags: [langText, ...(repo.topics || []).slice(0, 3)].filter(Boolean),
-      githubUrl: repo.html_url,
-      demoUrl: repo.homepage || '',
-      image: `https://opengraph.githubassets.com/1/Komouy/${repo.name}`,
-      source: 'github'
-    };
-
-    onUpdateProjects([...projects, newProj]);
-    showToast(`Proyek "${formattedTitle}" berhasil dimasukkan!`);
-  };
-
-  // Change Admin PIN with cryptographic salted hash
-  const handleChangePin = async () => {
-    const currentPin = prompt('Masukkan PIN lama:');
-    if (currentPin === null) return;
-    const trimmedOld = currentPin.trim();
-    if (!trimmedOld) {
-      alert('PIN lama tidak boleh kosong!');
-      return;
-    }
-
-    const isOldValid = await verifyPin(trimmedOld);
-    if (!isOldValid) {
-      alert('PIN lama salah! Akses ditolak.');
-      return;
-    }
-
-    const newPin = prompt('Masukkan PIN baru (minimal 6 karakter):');
-    if (newPin === null) return;
-    const trimmedNew = newPin.trim();
-    if (!trimmedNew || trimmedNew.length < 6) {
-      alert('PIN baru tidak valid! Minimal 6 karakter demi keamanan.');
-      return;
-    }
-
-    const confirmPin = prompt('Ketik ulang PIN baru untuk konfirmasi:');
-    if (confirmPin === null) return;
-    if (trimmedNew !== confirmPin.trim()) {
-      alert('Konfirmasi PIN tidak cocok!');
-      return;
-    }
-
-    const hashedNew = await hashPin(trimmedNew);
-    localStorage.setItem('portfolio_admin_pin_hash', hashedNew);
+    setOldPin('');
+    setNewPin('');
+    setConfirmNewPin('');
+    setIsPinPanelOpen(false);
     showToast('PIN Admin berhasil diperbarui dengan enkripsi salt!');
   };
 
-  // Reset to default projects safely
-  const handleResetToDefault = () => {
-    if (confirm('Kembalikan daftar proyek ke 5 proyek bawaan portofolio? Semua perubahan kustom akan direset.')) {
-      const cloned = JSON.parse(JSON.stringify(DEFAULT_PORTFOLIO_PROJECTS));
-      onUpdateProjects(cloned);
+  // Reset to default projects (confirmed inline)
+  const handleConfirmReset = () => {
+    const cloned = JSON.parse(JSON.stringify(DEFAULT_PORTFOLIO_PROJECTS));
+    if (commitProjectsUpdate(cloned)) {
+      setConfirmReset(false);
+      setEditingProjId(null);
       showToast('Daftar proyek dikembalikan ke bawaan!');
     }
   };
 
-  // Copy JSON
+  // Copy JSON or download fallback
   const handleExportJson = () => {
     try {
       const json = JSON.stringify(projects, null, 2);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+      if (navigator.clipboard?.writeText) {
         navigator.clipboard
           .writeText(json)
-          .then(() => showToast('Data JSON proyek berhasil disalin!'))
-          .catch(() => prompt('Salin teks JSON berikut:', json));
+          .then(() => showToast('Data JSON proyek berhasil disalin ke clipboard!'))
+          .catch(() => downloadJsonFallback(json));
       } else {
-        prompt('Salin teks JSON berikut:', json);
+        downloadJsonFallback(json);
       }
-    } catch (e) {
+    } catch {
       showToast('Gagal mengekspor data JSON proyek.');
     }
   };
+
+  const downloadJsonFallback = (json: string) => {
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'portfolio-projects.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('File portfolio-projects.json diunduh.');
+  };
+
+  // Download backup JSON file
+  const handleDownloadBackup = () => {
+    try {
+      const json = JSON.stringify(projects, null, 2);
+      downloadJsonFallback(json);
+    } catch {
+      showToast('Gagal membuat file backup.');
+    }
+  };
+
+  // Restore projects from uploaded JSON backup file
+  const handleImportBackup = async (file: File) => {
+    try {
+      const text = await file.text();
+      const imported = parseImportedProjectsJson(text);
+      if (commitProjectsUpdate(imported)) {
+        setEditingProjId(null);
+        setConfirmDeleteId(null);
+        showToast(`${imported.length} proyek berhasil dipulihkan dari backup!`);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal membaca file backup.');
+    }
+  };
+
+  // Memoized filtered lists
+  const filteredActiveProjects = useMemo(() => {
+    const q = activeQuery.trim().toLowerCase();
+    if (!q) return projects.map((proj, idx) => ({ proj, idx }));
+    return projects
+      .map((proj, idx) => ({ proj, idx }))
+      .filter(
+        ({ proj }) =>
+          proj.title.toLowerCase().includes(q) ||
+          proj.description.toLowerCase().includes(q) ||
+          proj.tags?.some((t) => t.toLowerCase().includes(q))
+      );
+  }, [projects, activeQuery]);
+
+  const filteredGithubRepos = useMemo(() => {
+    const q = ghQuery.trim().toLowerCase();
+    return githubRepos
+      .filter((r) => r.name.toLowerCase() !== 'portofolio')
+      .filter((r) => {
+        if (!q) return true;
+        return (
+          r.name.toLowerCase().includes(q) ||
+          (r.description || '').toLowerCase().includes(q) ||
+          (r.language || '').toLowerCase().includes(q)
+        );
+      });
+  }, [githubRepos, ghQuery]);
 
   return (
     <>
@@ -795,6 +668,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                 onClick={() => {
                   setActiveTab('active');
                   setEditingProjId(null);
+                  setConfirmDeleteId(null);
                 }}
               >
                 Proyek Aktif ({projects.length})
@@ -823,6 +697,105 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
             {/* Body */}
             <div className="proj-manager-body" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+              {/* Firebase Cloud Auth Bar */}
+              {firebaseReady && (
+                <div className="proj-inline-panel" style={{ marginBottom: '4px', padding: '10px 12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ fontFamily: 'var(--px-font)', fontSize: '9.5px', color: fbUserEmail ? '#16a34a' : 'var(--orange-deep)' }}>
+                      {fbUserEmail ? `CLOUD AUTH: ${fbUserEmail}` : 'CLOUD AUTH: BELUM LOGIN GOOGLE'}
+                    </div>
+                    {fbUserEmail ? (
+                      <button
+                        type="button"
+                        className="proj-btn-action proj-btn-sm"
+                        disabled={fbAuthBusy}
+                        onClick={() => void handleGoogleLogout()}
+                      >
+                        {fbAuthBusy ? 'Proses...' : 'Logout Google'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="proj-btn-action proj-btn-primary proj-btn-sm"
+                        disabled={fbAuthBusy}
+                        onClick={() => void handleGoogleLogin()}
+                      >
+                        {fbAuthBusy ? 'Menghubungkan...' : 'Login Google (Publish)'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Inline Change PIN Panel */}
+              {isPinPanelOpen && (
+                <div className="proj-inline-panel">
+                  <div className="proj-inline-panel-head">
+                    <span>UBAH PIN ADMIN</span>
+                    <button
+                      type="button"
+                      className="proj-btn-action proj-btn-sm"
+                      onClick={() => {
+                        setIsPinPanelOpen(false);
+                        setPinPanelError('');
+                      }}
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                  <form className="proj-form-grid" onSubmit={handleChangePinSubmit}>
+                    <div className="proj-form-grid-3col">
+                      <div className="proj-form-field">
+                        <label htmlFor="pin-old">PIN LAMA</label>
+                        <input
+                          id="pin-old"
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          value={oldPin}
+                          onChange={(e) => setOldPin(e.target.value)}
+                          placeholder="••••••"
+                        />
+                      </div>
+                      <div className="proj-form-field">
+                        <label htmlFor="pin-new">PIN BARU (MIN 6)</label>
+                        <input
+                          id="pin-new"
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          value={newPin}
+                          onChange={(e) => setNewPin(e.target.value)}
+                          placeholder="••••••"
+                        />
+                      </div>
+                      <div className="proj-form-field">
+                        <label htmlFor="pin-confirm">KONFIRMASI PIN</label>
+                        <input
+                          id="pin-confirm"
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          value={confirmNewPin}
+                          onChange={(e) => setConfirmNewPin(e.target.value)}
+                          placeholder="••••••"
+                        />
+                      </div>
+                    </div>
+                    {pinPanelError && (
+                      <div className="proj-field-error" role="alert">
+                        {pinPanelError}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button type="submit" className="proj-btn-action proj-btn-primary proj-btn-sm" disabled={isUpdatingPin}>
+                        {isUpdatingPin ? 'Menyimpan...' : 'Simpan PIN Baru'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
               {/* TAB 1: ACTIVE PROJECTS */}
               {activeTab === 'active' && (
                 <div>
@@ -840,209 +813,150 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    {projects.map((proj, idx) => (
-                      <div key={proj.id} className="proj-list-item">
-                        {editingProjId === proj.id ? (
-                          /* EDIT MODE */
-                          <div>
-                            <div style={{ fontFamily: 'var(--px-font)', fontSize: '11px', color: 'var(--orange-deep)', marginBottom: '8px' }}>
-                              [ EDIT PROYEK #{idx + 1} : {proj.title} ]
+                  {projects.length > 4 && (
+                    <div className="proj-search-bar">
+                      <input
+                        type="search"
+                        value={activeQuery}
+                        onChange={(e) => setActiveQuery(e.target.value)}
+                        placeholder="Cari proyek aktif berdasarkan nama, deskripsi, atau tag..."
+                        aria-label="Cari proyek aktif"
+                      />
+                    </div>
+                  )}
+
+                  {filteredActiveProjects.length === 0 ? (
+                    <div className="proj-empty-state">
+                      {activeQuery.trim()
+                        ? `Tidak ada proyek yang cocok dengan "${activeQuery}".`
+                        : 'Belum ada proyek aktif. Klik "+ Tambah Proyek" atau impor dari GitHub.'}
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      {filteredActiveProjects.map(({ proj, idx }) => (
+                        <div key={proj.id} className="proj-list-item">
+                          {editingProjId === proj.id ? (
+                            <div>
+                              <div style={{ fontFamily: 'var(--px-font)', fontSize: '11px', color: 'var(--orange-deep)', marginBottom: '10px' }}>
+                                [ EDIT PROYEK #{idx + 1} : {proj.title} ]
+                              </div>
+                              <ProjectForm
+                                mode="edit"
+                                initialProject={proj}
+                                existingProjects={projects}
+                                submitLabel="Simpan Perubahan"
+                                onCancel={() => setEditingProjId(null)}
+                                onSubmit={(payload) => handleSaveEdit(proj.id, payload)}
+                                showToast={showToast}
+                              />
                             </div>
-                            <form className="proj-form-grid" onSubmit={handleSaveEdit}>
-                              <div className="proj-form-field">
-                                <label>NAMA PROYEK *</label>
-                                <input
-                                  type="text"
-                                  value={editTitle}
-                                  onChange={(e) => setEditTitle(e.target.value)}
-                                  placeholder="Nama proyek..."
-                                  required
-                                />
-                              </div>
-                              <div className="proj-form-field">
-                                <label>DESKRIPSI PROYEK *</label>
-                                <textarea
-                                  rows={3}
-                                  value={editDesc}
-                                  onChange={(e) => setEditDesc(e.target.value)}
-                                  placeholder="Deskripsi detail proyek..."
-                                  required
-                                />
-                              </div>
-                              <div className="proj-form-grid-2col">
-                                <div className="proj-form-field">
-                                  <label>TAUTAN GITHUB</label>
-                                  <input
-                                    type="text"
-                                    inputMode="url"
-                                    value={editGithub}
-                                    onChange={(e) => setEditGithub(e.target.value)}
-                                    placeholder="https://github.com/..."
-                                  />
+                          ) : (
+                            <div>
+                              <div className="proj-list-header">
+                                <div>
+                                  <span className="proj-list-title">
+                                    {idx + 1}. {proj.title}
+                                  </span>
+                                  {proj.demoUrl && (
+                                    <span className="proj-list-badge badge-demo" style={{ marginLeft: '6px' }}>
+                                      DEMO
+                                    </span>
+                                  )}
+                                  {proj.githubUrl && (
+                                    <span className="proj-list-badge badge-git" style={{ marginLeft: '4px' }}>
+                                      GIT
+                                    </span>
+                                  )}
+                                  {proj.source === 'github' && (
+                                    <span className="proj-list-badge proj-badge-dark" style={{ marginLeft: '4px' }}>
+                                      GH REPO
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="proj-form-field">
-                                  <label>TAUTAN DEMO / WEBSITE</label>
-                                  <input
-                                    type="text"
-                                    inputMode="url"
-                                    value={editDemo}
-                                    onChange={(e) => setEditDemo(e.target.value)}
-                                    placeholder="https://..."
-                                  />
-                                </div>
-                              </div>
-
-                              {/* Tag manager - Simple & Manual Input */}
-                              <div className="proj-form-field">
-                                <label>TAG TEKNOLOGI</label>
-                                <div className="proj-tags-manager">
-                                  <div className="proj-tags-chips-list">
-                                    {editTags.length === 0 ? (
-                                      <span className="proj-tag-empty-hint">Belum ada tag. Ketik di bawah untuk menambahkan.</span>
-                                    ) : (
-                                      editTags.map((t, tIdx) => (
-                                        <span key={tIdx} className="proj-tag-chip">
-                                          <span className="proj-tag-text">{t}</span>
-                                          <button
-                                            type="button"
-                                            className="proj-tag-del-btn"
-                                            onClick={() => setEditTags(editTags.filter((_, i) => i !== tIdx))}
-                                            aria-label={`Hapus tag ${t}`}
-                                          >
-                                            &times;
-                                          </button>
-                                        </span>
-                                      ))
-                                    )}
-                                  </div>
-                                  <div className="proj-tag-input-row">
-                                    <input
-                                      type="text"
-                                      className="proj-tag-new-input"
-                                      placeholder="Ketik tag lalu tekan Enter (atau pisahkan dengan koma)..."
-                                      value={editTagInput}
-                                      onChange={(e) => setEditTagInput(e.target.value)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                          e.preventDefault();
-                                          addTags(editTagInput, editTags, setEditTags, () => setEditTagInput(''));
-                                        }
-                                      }}
-                                    />
-                                    <button
-                                      type="button"
-                                      className="proj-btn-action proj-btn-primary proj-btn-add-tag"
-                                      onClick={() => addTags(editTagInput, editTags, setEditTags, () => setEditTagInput(''))}
-                                    >
-                                      + Tambah
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Image upload */}
-                              <div className="proj-form-field">
-                                <label>COVER / GAMBAR PROYEK</label>
-                                <div className="proj-upload-row">
-                                  <input
-                                    type="text"
-                                    value={editImage}
-                                    onChange={(e) => setEditImage(e.target.value)}
-                                    placeholder="forexacademy.png, https://..., atau unggah file"
-                                  />
-                                  <label className="proj-btn-upload">
-                                    <span>Pilih File</span>
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      style={{ display: 'none' }}
-                                      onChange={(e) => {
-                                        const file = e.target.files?.[0];
-                                        if (file) compressImage(file, (data) => setEditImage(data));
-                                        e.target.value = ''; // Reset
-                                      }}
-                                    />
-                                  </label>
-                                </div>
-                                {editImage && (
-                                  <div className="proj-upload-preview-bar">
-                                    <div className="proj-upload-thumb">
-                                      <img
-                                        src={normalizeImagePath(editImage)}
-                                        alt="Preview Cover"
-                                        onError={(e) => {
-                                          (e.currentTarget as HTMLImageElement).style.opacity = '0.4';
-                                        }}
-                                      />
-                                    </div>
-                                    <div className="proj-upload-info">
-                                      <span className="proj-upload-filename">Gambar aktif terpasang</span>
+                                <div className="proj-list-actions">
+                                  {!activeQuery.trim() && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="proj-btn-action proj-btn-sm"
+                                        disabled={idx === 0}
+                                        onClick={() => handleMoveProject(idx, -1)}
+                                        title="Geser ke atas"
+                                        aria-label={`Geser ${proj.title} ke atas`}
+                                      >
+                                        ▲
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="proj-btn-action proj-btn-sm"
+                                        disabled={idx === projects.length - 1}
+                                        onClick={() => handleMoveProject(idx, 1)}
+                                        title="Geser ke bawah"
+                                        aria-label={`Geser ${proj.title} ke bawah`}
+                                      >
+                                        ▼
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="proj-btn-action proj-btn-sm btn-edit"
+                                    onClick={() => {
+                                      setEditingProjId(proj.id);
+                                      setConfirmDeleteId(null);
+                                    }}
+                                  >
+                                    Edit
+                                  </button>
+                                  {confirmDeleteId === proj.id ? (
+                                    <span className="proj-inline-confirm">
                                       <button
                                         type="button"
                                         className="proj-btn-action proj-btn-delete proj-btn-sm"
-                                        onClick={() => setEditImage('')}
+                                        onClick={() => handleConfirmDelete(proj)}
                                       >
-                                        Hapus Gambar
+                                        Ya, Hapus
                                       </button>
-                                    </div>
-                                  </div>
-                                )}
+                                      <button
+                                        type="button"
+                                        className="proj-btn-action proj-btn-sm"
+                                        onClick={() => setConfirmDeleteId(null)}
+                                      >
+                                        Batal
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="proj-btn-action proj-btn-delete proj-btn-sm btn-delete"
+                                      onClick={() => setConfirmDeleteId(proj.id)}
+                                    >
+                                      Hapus
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-
-                              <div style={{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
-                                <button type="submit" className="proj-btn-action proj-btn-primary">
-                                  Simpan Perubahan
-                                </button>
-                                <button type="button" className="proj-btn-action" onClick={() => setEditingProjId(null)}>
-                                  Batal
-                                </button>
-                              </div>
-                            </form>
-                          </div>
-                        ) : (
-                          /* DISPLAY MODE */
-                          <div>
-                            <div className="proj-list-header">
-                              <div>
-                                <span className="proj-list-title">
-                                  {idx + 1}. {proj.title}
-                                </span>
-                                {proj.demoUrl && <span className="proj-list-badge badge-demo" style={{ marginLeft: '6px' }}>DEMO</span>}
-                                {proj.githubUrl && <span className="proj-list-badge badge-git" style={{ marginLeft: '4px' }}>GIT</span>}
-                                {proj.source === 'github' && (
-                                  <span className="proj-list-badge proj-badge-dark" style={{ marginLeft: '4px' }}>GH REPO</span>
-                                )}
-                              </div>
-                              <div className="proj-list-actions">
-                                <button type="button" className="proj-btn-action proj-btn-sm btn-edit" onClick={() => handleStartEdit(proj)}>
-                                  Edit
-                                </button>
-                                <button type="button" className="proj-btn-action proj-btn-delete proj-btn-sm btn-delete" onClick={() => handleDelete(proj)}>
-                                  Hapus
-                                </button>
-                              </div>
-                            </div>
-                            <div className="proj-list-desc">{proj.description}</div>
-                            <div className="proj-list-tags-row">
-                              <span className="proj-list-tags-label">TAGS:</span>
-                              {proj.tags && proj.tags.length > 0 ? (
-                                proj.tags.map((t, tI) => (
-                                  <span key={tI} className="proj-list-tag">
-                                    {t}
+                              <div className="proj-list-desc">{proj.description}</div>
+                              <div className="proj-list-tags-row">
+                                <span className="proj-list-tags-label">TAGS:</span>
+                                {proj.tags && proj.tags.length > 0 ? (
+                                  proj.tags.map((t, tI) => (
+                                    <span key={`${t}-${tI}`} className="proj-list-tag">
+                                      {t}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span style={{ fontFamily: 'var(--px-font)', fontSize: '8px', color: 'var(--gray-400)', fontStyle: 'italic' }}>
+                                    -
                                   </span>
-                                ))
-                              ) : (
-                                <span style={{ fontFamily: 'var(--px-font)', fontSize: '8px', color: 'var(--gray-400)', fontStyle: 'italic' }}>
-                                  -
-                                </span>
-                              )}
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1056,10 +970,22 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       </svg>
                       <span>REPOSITORI PUBLIK GITHUB (@Komouy)</span>
                     </div>
-                    <button type="button" className="proj-btn-action" onClick={fetchGitHub} disabled={ghLoading}>
+                    <button type="button" className="proj-btn-action" onClick={() => void fetchGitHub(true)} disabled={ghLoading}>
                       {ghLoading ? 'Memuat...' : 'Segarkan Data'}
                     </button>
                   </div>
+
+                  {!ghLoading && !ghError && githubRepos.length > 0 && (
+                    <div className="proj-search-bar">
+                      <input
+                        type="search"
+                        value={ghQuery}
+                        onChange={(e) => setGhQuery(e.target.value)}
+                        placeholder="Filter repositori berdasarkan nama, bahasa, atau deskripsi..."
+                        aria-label="Filter repositori GitHub"
+                      />
+                    </div>
+                  )}
 
                   {ghLoading && (
                     <div style={{ textAlign: 'center', padding: '36px 16px' }}>
@@ -1072,7 +998,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   {ghError && (
                     <div style={{ textAlign: 'center', padding: '24px 16px', color: '#dc2626' }}>
                       <div style={{ marginBottom: '8px' }}>{ghError}</div>
-                      <button type="button" className="proj-btn-action proj-btn-primary" onClick={fetchGitHub}>
+                      <button type="button" className="proj-btn-action proj-btn-primary" onClick={() => void fetchGitHub(true)}>
                         Coba Lagi
                       </button>
                     </div>
@@ -1080,16 +1006,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
                   {!ghLoading && !ghError && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      {githubRepos
-                        .filter((r) => r.name.toLowerCase() !== 'portofolio')
-                        .map((repo) => {
-                          const isAlreadyActive = projects.some(
-                            (p) =>
-                              (p.repoName && p.repoName.toLowerCase() === repo.name.toLowerCase()) ||
-                              (p.githubUrl && p.githubUrl.toLowerCase().includes(repo.name.toLowerCase())) ||
-                              p.title.toLowerCase().replace(/[^a-z0-9]/g, '') === repo.name.toLowerCase().replace(/[^a-z0-9]/g, '')
-                          );
-
+                      {filteredGithubRepos.length === 0 ? (
+                        <div className="proj-empty-state">Tidak ada repositori yang cocok dengan pencarian.</div>
+                      ) : (
+                        filteredGithubRepos.map((repo) => {
+                          const alreadyActive = isRepoActive(repo);
                           return (
                             <div key={repo.name} className="proj-list-item">
                               <div className="proj-list-header">
@@ -1098,10 +1019,14 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                                   <span className="proj-list-badge proj-badge-dark" style={{ marginLeft: '6px' }}>
                                     {repo.language || 'Code'}
                                   </span>
-                                  {repo.homepage && <span className="proj-list-badge" style={{ marginLeft: '4px' }}>WEB</span>}
+                                  {repo.homepage && (
+                                    <span className="proj-list-badge" style={{ marginLeft: '4px' }}>
+                                      WEB
+                                    </span>
+                                  )}
                                 </div>
                                 <div>
-                                  {isAlreadyActive ? (
+                                  {alreadyActive ? (
                                     <span className="proj-list-badge badge-active">[ SUDAH AKTIF ]</span>
                                   ) : (
                                     <button
@@ -1119,7 +1044,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                               </div>
                             </div>
                           );
-                        })}
+                        })
+                      )}
                     </div>
                   )}
                 </div>
@@ -1137,168 +1063,69 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       <span>TAMBAH PROYEK BARU KE PORTOFOLIO</span>
                     </div>
                   </div>
-                  <form className="proj-form-grid" onSubmit={handleAddManual}>
-                    <div className="proj-form-field">
-                      <label>NAMA PROYEK *</label>
-                      <input
-                        type="text"
-                        placeholder="Masukan Nama..."
-                        value={newTitle}
-                        onChange={(e) => setNewTitle(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="proj-form-field">
-                      <label>DESKRIPSI PROYEK *</label>
-                      <textarea
-                        rows={3}
-                        placeholder="Jelaskan fitur utama, masalah yang diselesaikan, dan arsitektur..."
-                        value={newDesc}
-                        onChange={(e) => setNewDesc(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="proj-form-grid-2col">
-                      <div className="proj-form-field">
-                        <label>TAUTAN GITHUB (OPSIONAL)</label>
-                        <input
-                          type="text"
-                          inputMode="url"
-                          placeholder="https://github.com/..."
-                          value={newGithub}
-                          onChange={(e) => setNewGithub(e.target.value)}
-                        />
-                      </div>
-                      <div className="proj-form-field">
-                        <label>TAUTAN DEMO / WEBSITE (OPSIONAL)</label>
-                        <input
-                          type="text"
-                          inputMode="url"
-                          placeholder="https://..."
-                          value={newDemo}
-                          onChange={(e) => setNewDemo(e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Tag manager - Simple & Manual Input */}
-                    <div className="proj-form-field">
-                      <label>TAGS</label>
-                      <div className="proj-tags-manager">
-                        <div className="proj-tags-chips-list">
-                          {newTags.length === 0 ? (
-                            <span className="proj-tag-empty-hint">Belum ada tag. Ketik di bawah untuk menambahkan.</span>
-                          ) : (
-                            newTags.map((t, idx) => (
-                              <span key={idx} className="proj-tag-chip">
-                                <span className="proj-tag-text">{t}</span>
-                                <button
-                                  type="button"
-                                  className="proj-tag-del-btn"
-                                  onClick={() => setNewTags(newTags.filter((_, i) => i !== idx))}
-                                  aria-label={`Hapus tag ${t}`}
-                                >
-                                  &times;
-                                </button>
-                              </span>
-                            ))
-                          )}
-                        </div>
-                        <div className="proj-tag-input-row">
-                          <input
-                            type="text"
-                            className="proj-tag-new-input"
-                            placeholder="Pisahkan dengan koma..."
-                            value={newTagInput}
-                            onChange={(e) => setNewTagInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                addTags(newTagInput, newTags, setNewTags, () => setNewTagInput(''));
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            className="proj-btn-action proj-btn-primary proj-btn-add-tag"
-                            onClick={() => addTags(newTagInput, newTags, setNewTags, () => setNewTagInput(''))}
-                          >
-                            + Tambah
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="proj-form-field">
-                      <label>COVER / PREVIEW PROYEK (OPSIONAL)</label>
-                      <div className="proj-upload-row">
-                        <input
-                          type="text"
-                          placeholder="Pilih File atau Masukan Link Gambar..."
-                          value={newImage}
-                          onChange={(e) => setNewImage(e.target.value)}
-                        />
-                        <label className="proj-btn-upload">
-                          <span>Pilih File</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            style={{ display: 'none' }}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) compressImage(file, (data) => setNewImage(data));
-                              e.target.value = ''; // Reset
-                            }}
-                          />
-                        </label>
-                      </div>
-                      {newImage && (
-                        <div className="proj-upload-preview-bar">
-                          <div className="proj-upload-thumb">
-                            <img
-                              src={normalizeImagePath(newImage)}
-                              alt="Preview Cover"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).style.opacity = '0.4';
-                              }}
-                            />
-                          </div>
-                          <div className="proj-upload-info">
-                            <span className="proj-upload-filename">Gambar aktif terpasang</span>
-                            <button
-                              type="button"
-                              className="proj-btn-action proj-btn-delete proj-btn-sm"
-                              onClick={() => setNewImage('')}
-                            >
-                              Hapus Gambar
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '10px', marginTop: '8px', flexWrap: 'wrap' }}>
-                      <button type="submit" className="proj-btn-action proj-btn-primary">
-                        + Simpan Proyek ke Portofolio
-                      </button>
-                    </div>
-                  </form>
+                  <ProjectForm
+                    mode="create"
+                    existingProjects={projects}
+                    submitLabel="+ Simpan Proyek ke Portofolio"
+                    onSubmit={handleAddManual}
+                    showToast={showToast}
+                  />
                 </div>
               )}
             </div>
 
             {/* Footer */}
             <div className="proj-manager-foot">
-              <div style={{ fontFamily: 'var(--px-font)', fontSize: '10px', color: 'var(--gray-600)' }}>
-                Panel Pengelola Proyek // Sesi Aktif
+              <div style={{ fontFamily: 'var(--px-font)', fontSize: '9.5px', color: storageNearLimit ? '#dc2626' : 'var(--gray-600)' }}>
+                {isFirebaseConfigured() ? 'Cloud: Firebase Aktif' : 'Penyimpanan: Lokal'} · {formatBytes(storageBytes)} / {formatBytes(PROJECT_LIMITS.STORAGE_SOFT_LIMIT_BYTES)}
               </div>
               <div className="proj-manager-foot-actions">
-                <button type="button" className="proj-btn-action" onClick={handleChangePin} title="Ubah PIN akses admin">
-                  Ganti PIN
+                <button
+                  type="button"
+                  className="proj-btn-action"
+                  onClick={() => {
+                    setIsPinPanelOpen((prev) => !prev);
+                    setConfirmReset(false);
+                  }}
+                  title="Ubah PIN akses admin"
+                >
+                  {isPinPanelOpen ? 'Tutup Form PIN' : 'Ganti PIN'}
                 </button>
-                <button type="button" className="proj-btn-action" onClick={handleResetToDefault} title="Kembalikan ke proyek bawaan">
-                  Reset ke Bawaan
+                {confirmReset ? (
+                  <span className="proj-inline-confirm">
+                    <button type="button" className="proj-btn-action proj-btn-delete" onClick={handleConfirmReset}>
+                      Konfirmasi Reset
+                    </button>
+                    <button type="button" className="proj-btn-action" onClick={() => setConfirmReset(false)}>
+                      Batal
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="proj-btn-action"
+                    onClick={() => setConfirmReset(true)}
+                    title="Kembalikan ke proyek bawaan"
+                  >
+                    Reset ke Bawaan
+                  </button>
+                )}
+                <button type="button" className="proj-btn-action" onClick={handleDownloadBackup} title="Unduh file backup proyek (.json)">
+                  Unduh Backup
                 </button>
+                <label className="proj-btn-action" title="Pulihkan proyek dari file backup (.json)" style={{ cursor: 'pointer' }}>
+                  <span>Impor Backup</span>
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleImportBackup(file);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
                 <button type="button" className="proj-btn-action" onClick={handleExportJson} title="Salin data proyek JSON">
                   Salin JSON
                 </button>
@@ -1306,7 +1133,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   type="button"
                   className="proj-btn-action proj-btn-delete"
                   onClick={() => {
-                    if (onLock) onLock();
+                    onLock?.();
                     onCloseManager();
                     showToast('Sesi ditutup & panel pengelola berhasil dikunci.');
                   }}

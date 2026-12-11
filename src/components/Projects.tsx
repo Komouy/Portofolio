@@ -1,6 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { Project, Language } from '../types';
 import { translations } from '../constants/translations';
+import { normalizeImagePath } from '../utils/projectValidation';
 
 interface ProjectsProps {
   lang: Language;
@@ -146,9 +147,8 @@ export const Projects: React.FC<ProjectsProps> = ({
     const primaryTag = proj.tags?.[0] || 'PROJECT';
     const rawImage = proj.image?.trim() || '';
     const hasImage = Boolean(rawImage);
-    const imageSrc = hasImage
-      ? (rawImage.startsWith('http') || rawImage.startsWith('/') ? rawImage : `/${rawImage}`)
-      : '';
+    const imageSrc = hasImage ? normalizeImagePath(rawImage) : '';
+    const cardHref = proj.demoUrl || proj.githubUrl;
 
     return (
       <div key={`${keyPrefix}-${proj.id}-${idx}`} className="proj-card in-view">
@@ -186,9 +186,13 @@ export const Projects: React.FC<ProjectsProps> = ({
 
         <div className="proj-body">
           <h3>
-            <a href={proj.demoUrl || proj.githubUrl || '#'} target="_blank" rel="noopener">
-              {proj.title}
-            </a>
+            {cardHref ? (
+              <a href={cardHref} target="_blank" rel="noopener">
+                {proj.title}
+              </a>
+            ) : (
+              <span>{proj.title}</span>
+            )}
           </h3>
           <p>{proj.description}</p>
           <div className="proj-tags">

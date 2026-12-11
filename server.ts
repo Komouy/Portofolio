@@ -12,6 +12,47 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 app.use(express.json({ limit: '10mb' }));
 
 // ==========================================
+// PORTFOLIO PROJECTS STORAGE & API
+// ==========================================
+const PROJECTS_FILE = path.resolve(__dirname, 'projects.json');
+
+function loadSavedProjects(): unknown[] | null {
+  try {
+    if (fs.existsSync(PROJECTS_FILE)) {
+      const raw = fs.readFileSync(PROJECTS_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+let projectsCache: unknown[] | null = loadSavedProjects();
+
+app.get('/api/projects', (_req, res) => {
+  res.json({ projects: projectsCache });
+});
+
+app.put('/api/projects', (req, res) => {
+  try {
+    const { projects } = req.body || {};
+    if (!Array.isArray(projects)) {
+      return res.status(400).json({ error: 'Payload projects harus berupa array.' });
+    }
+    const sanitized = projects.filter(
+      (p: any) => p && typeof p.id === 'string' && typeof p.title === 'string' && typeof p.description === 'string'
+    );
+    projectsCache = sanitized;
+    fs.writeFileSync(PROJECTS_FILE, JSON.stringify(sanitized, null, 2), 'utf-8');
+    return res.json({ ok: true, count: sanitized.length });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Gagal menyimpan proyek di server.' });
+  }
+});
+
+// ==========================================
 // FOX RUNNER 3D LEADERBOARD STORAGE & API
 // ==========================================
 export interface LeaderboardEntry {

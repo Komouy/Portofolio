@@ -3,24 +3,45 @@ import * as THREE from 'three';
 
 interface HeroVoxelFox3DProps {
   isSalto: boolean;
+  saltoTrigger?: number;
   onClick: () => void;
 }
 
-export const HeroVoxelFox3D: React.FC<HeroVoxelFox3DProps> = ({ isSalto, onClick }) => {
+export const HeroVoxelFox3D: React.FC<HeroVoxelFox3DProps> = ({ isSalto, saltoTrigger = 0, onClick }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const saltoProgressRef = useRef(0);
+  const saltoQueueRef = useRef(0);
+  const burstPendingRef = useRef(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const isSaltoRef = useRef(isSalto);
   isSaltoRef.current = isSalto;
 
   const mousePosRef = useRef({ x: 0, y: 0 });
   const isVisibleRef = useRef(true);
 
-  // Play retro jump chiptune when clicked
+  useEffect(() => {
+    if (saltoTrigger <= 0) return;
+    if (saltoQueueRef.current === 0) {
+      saltoProgressRef.current = 0;
+      saltoQueueRef.current = 1;
+    } else {
+      saltoQueueRef.current = Math.min(4, saltoQueueRef.current + 1);
+    }
+    burstPendingRef.current = true;
+  }, [saltoTrigger]);
+
+  // Play retro jump chiptune when clicked (reusing single AudioContext)
   const playSaltoSound = () => {
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -480,7 +501,7 @@ export const HeroVoxelFox3D: React.FC<HeroVoxelFox3DProps> = ({ isSalto, onClick
       shadowMesh.scale.setScalar(1 - walkBounce * 0.4);
 
       // Paw walking swing animation when scrolling
-      if (isWalking && !isSaltoRef.current) {
+      if (isWalking && saltoQueueRef.current === 0) {
         const swing = Math.sin(walkPhase) * Math.min(0.65, 0.25 + walkSpeed * 0.05);
         pawFL.rotation.x = swing;
         pawBR.rotation.x = swing;
@@ -524,25 +545,36 @@ export const HeroVoxelFox3D: React.FC<HeroVoxelFox3DProps> = ({ isSalto, onClick
       eyeRightPupil.position.x = 0.35 + mousePosRef.current.x * 0.04;
       eyeRightPupil.position.y = 0.44 - mousePosRef.current.y * 0.03;
 
-      // Salto flip animation state machine
-      if (isSaltoRef.current) {
-        if (!prevSalto) {
-          prevSalto = true;
+      // Salto flip animation state machine (supports spam-click queuing)
+      if (saltoQueueRef.current > 0) {
+        if (burstPendingRef.current) {
+          burstPendingRef.current = false;
           burstSparkles();
         }
-        saltoProgressRef.current += delta * 4.2;
-        if (saltoProgressRef.current > 1) {
-          saltoProgressRef.current = 1;
+        const speedBoost = Math.min(2.6, (saltoQueueRef.current - 1) * 1.1);
+        saltoProgressRef.current += delta * (4.2 + speedBoost);
+
+        if (saltoProgressRef.current >= 1) {
+          saltoQueueRef.current -= 1;
+          if (saltoQueueRef.current > 0) {
+            saltoProgressRef.current -= 1;
+          } else {
+            saltoProgressRef.current = 0;
+          }
         }
-        const p = saltoProgressRef.current;
-        // Jump parabolic arc
-        const jumpY = Math.sin(p * Math.PI) * 1.35;
-        fox.position.y = -0.46 + jumpY;
-        // 360 flip around X
-        fox.rotation.x = p * Math.PI * 2;
-        shadowMesh.scale.setScalar(Math.max(0.3, 1 - (jumpY / 1.35) * 0.55));
+
+        if (saltoQueueRef.current > 0) {
+          const p = saltoProgressRef.current;
+          const jumpY = Math.sin(p * Math.PI) * 1.35;
+          fox.position.y = -0.46 + jumpY;
+          fox.rotation.x = p * Math.PI * 2;
+          shadowMesh.scale.setScalar(Math.max(0.3, 1 - (jumpY / 1.35) * 0.55));
+        } else {
+          fox.position.y = THREE.MathUtils.damp(fox.position.y, -0.46 + walkBounce, 14, delta);
+          fox.rotation.x = THREE.MathUtils.damp(fox.rotation.x, 0, 12, delta);
+          shadowMesh.scale.setScalar(1);
+        }
       } else {
-        prevSalto = false;
         saltoProgressRef.current = 0;
         fox.position.y = THREE.MathUtils.damp(fox.position.y, -0.46 + walkBounce, 14, delta);
         fox.rotation.x = THREE.MathUtils.damp(fox.rotation.x, 0, 12, delta);

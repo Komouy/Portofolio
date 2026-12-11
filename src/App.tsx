@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { Language, Theme, Project } from './types';
 import { DEFAULT_PORTFOLIO_PROJECTS } from './constants/translations';
 import { Loader } from './components/Loader';
@@ -13,8 +13,16 @@ import { Contact } from './components/Contact';
 import { Footer } from './components/Footer';
 import { BackToTop } from './components/BackToTop';
 import { FoxRunnerModal } from './components/FoxRunnerModal';
-import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { ScrollCompanionFox3D } from './components/ScrollCompanionFox3D';
+import {
+  isFirebaseConfigured,
+  fetchProjectsFromFirebase,
+  saveProjectsToFirebase
+} from './utils/firebaseProjects';
+
+const ProjectManagerModal = React.lazy(() =>
+  import('./components/ProjectManagerModal').then((m) => ({ default: m.ProjectManagerModal }))
+);
 
 const PROJ_STORAGE_KEY = 'portfolio_custom_projects_v1';
 
@@ -66,8 +74,26 @@ export const App: React.FC = () => {
   const [isManagerOpen, setIsManagerOpen] = useState(false);
   const [isManagerUnlocked, setIsManagerUnlocked] = useState(false);
 
-  // Toast state
+  // Toast state with ref-tracked timer to prevent overlapping toast races
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(msg);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Sync theme to documentElement
   useEffect(() => {
@@ -85,25 +111,85 @@ export const App: React.FC = () => {
     } catch (e) {}
   }, [lang]);
 
-  // Save projects to localStorage with quota error detection
-  const handleUpdateProjects = (newProjects: Project[]) => {
-    setProjects(newProjects);
-    try {
-      localStorage.setItem(PROJ_STORAGE_KEY, JSON.stringify(newProjects));
-    } catch (e: any) {
-      console.warn('Gagal menyimpan proyek ke localStorage:', e);
-      if (e?.name === 'QuotaExceededError' || e?.code === 22) {
-        showToast('Peringatan: Kapasitas penyimpanan browser penuh!');
-      }
-    }
-  };
+  // Sync projects from Firebase Firestore (if configured) or /api/projects on mount
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3200);
-  };
+    const loadRemoteProjects = async () => {
+      if (isFirebaseConfigured()) {
+        try {
+          const remote = await fetchProjectsFromFirebase();
+          if (!cancelled && Array.isArray(remote) && remote.length > 0) {
+            setProjects(remote);
+            try {
+              localStorage.setItem(PROJ_STORAGE_KEY, JSON.stringify(remote));
+            } catch {}
+            return;
+          }
+        } catch (err) {
+          console.warn('Gagal memuat proyek dari Firebase:', err);
+        }
+      }
+
+      try {
+        const res = await fetch('/api/projects', { signal: controller.signal });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data && Array.isArray(data.projects) && data.projects.length > 0) {
+          setProjects(data.projects);
+          try {
+            localStorage.setItem(PROJ_STORAGE_KEY, JSON.stringify(data.projects));
+          } catch {}
+        }
+      } catch {
+        // Static/offline mode fallback: keep localStorage / default projects
+      }
+    };
+
+    void loadRemoteProjects();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, []);
+
+  // Save projects to localStorage atomically + sync to Firebase / server
+  const handleUpdateProjects = useCallback(
+    (newProjects: Project[]): boolean => {
+      try {
+        localStorage.setItem(PROJ_STORAGE_KEY, JSON.stringify(newProjects));
+        setProjects(newProjects);
+      } catch (e: any) {
+        console.warn('Gagal menyimpan proyek ke localStorage:', e);
+        if (e?.name === 'QuotaExceededError' || e?.code === 22) {
+          showToast('Peringatan: Kapasitas penyimpanan browser penuh! Kurangi ukuran gambar.');
+        } else {
+          showToast('Gagal menyimpan perubahan proyek ke penyimpanan browser.');
+        }
+        return false;
+      }
+
+      if (isFirebaseConfigured()) {
+        void saveProjectsToFirebase(newProjects).then((res) => {
+          if (!res.ok && res.error) {
+            showToast(`Cloud Sync Gagal: ${res.error}`);
+          }
+        });
+      } else {
+        fetch('/api/projects', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projects: newProjects })
+        }).catch(() => {
+          // Ignore when running static-only without Express server
+        });
+      }
+
+      return true;
+    },
+    [showToast]
+  );
 
   // Keyboard shortcut listeners: Alt+P, Ctrl+Alt+P, G for arcade
   useEffect(() => {
@@ -195,28 +281,32 @@ export const App: React.FC = () => {
         lang={lang}
       />
 
-      {/* Project Manager & PIN Modal */}
-      <ProjectManagerModal
-        isAuthOpen={isAuthOpen}
-        onCloseAuth={() => setIsAuthOpen(false)}
-        isManagerOpen={isManagerOpen}
-        onCloseManager={() => {
-          setIsManagerOpen(false);
-          setIsManagerUnlocked(false);
-        }}
-        onLock={() => {
-          setIsManagerUnlocked(false);
-          setIsManagerOpen(false);
-          setIsAuthOpen(false);
-        }}
-        projects={projects}
-        onUpdateProjects={handleUpdateProjects}
-        onUnlock={() => {
-          setIsManagerUnlocked(true);
-          setIsManagerOpen(true);
-        }}
-        showToast={showToast}
-      />
+      {/* Project Manager & PIN Modal (Lazy-loaded on demand) */}
+      {(isAuthOpen || isManagerOpen) && (
+        <Suspense fallback={null}>
+          <ProjectManagerModal
+            isAuthOpen={isAuthOpen}
+            onCloseAuth={() => setIsAuthOpen(false)}
+            isManagerOpen={isManagerOpen}
+            onCloseManager={() => {
+              setIsManagerOpen(false);
+              setIsManagerUnlocked(false);
+            }}
+            onLock={() => {
+              setIsManagerUnlocked(false);
+              setIsManagerOpen(false);
+              setIsAuthOpen(false);
+            }}
+            projects={projects}
+            onUpdateProjects={handleUpdateProjects}
+            onUnlock={() => {
+              setIsManagerUnlocked(true);
+              setIsManagerOpen(true);
+            }}
+            showToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Toast Notification */}
       <div className={`proj-toast ${toastMessage ? 'show' : ''}`} id="projToast">

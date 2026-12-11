@@ -204,7 +204,7 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenArcade }) => {
             title="KadalApi Fox 3D — Klik untuk salto & kombo!"
             style={{ width: 'clamp(300px, 32vw, 400px)', height: 'clamp(280px, 30vw, 370px)', position: 'relative' }}
           >
-            <HeroVoxelFox3D isSalto={saltoActive} onClick={handleFoxClick} />
+            <HeroVoxelFox3D isSalto={saltoActive} saltoTrigger={clickCount} onClick={handleFoxClick} />
 
             <div className={`px-hit ${hitVisible ? 'show' : ''}`} id="pxHit">
               +{clickCount}
@@ -227,7 +227,6 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenArcade }) => {
                 <path d="M6 12h4m-2-2v4m10-2h.01m-3-1h.01" />
               </svg>
               <span className="arcade-btn-text">{lang === 'id' ? 'MAIN FOX RUNNER 3D' : 'PLAY FOX RUNNER 3D'}</span>
-              <span className="arcade-btn-badge">[G]</span>
             </button>
           </div>
         </div>

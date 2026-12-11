@@ -63,7 +63,6 @@ export const FoxRunnerModal: React.FC<FoxRunnerModalProps> = ({ isOpen, onClose,
     }
   });
 
-  const [crtActive, setCrtActive] = useState<boolean>(false);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
@@ -249,25 +248,6 @@ export const FoxRunnerModal: React.FC<FoxRunnerModalProps> = ({ isOpen, onClose,
               </svg>
               <span>RANK</span>
             </button>
-
-            <button
-              type="button"
-              className="game-tool-btn"
-              id="gameCrtToggle"
-              title="Toggle CRT Filter"
-              aria-pressed={crtActive}
-              onClick={() => setCrtActive(!crtActive)}
-              style={{
-                background: crtActive ? '#38bdf8' : '#1e293b',
-                color: crtActive ? '#0f172a' : '#ffffff',
-                border: crtActive ? '2px solid #0f172a' : '2px solid #ffffff',
-                boxShadow: crtActive ? 'none' : '2px 2px 0 #000000',
-                transform: crtActive ? 'translate(2px, 2px)' : 'none',
-                fontWeight: 800
-              }}
-            >
-              <span>CRT</span>
-            </button>
             <button
               type="button"
               className={`game-tool-btn ${!soundEnabled ? 'muted' : ''}`}
@@ -396,9 +376,8 @@ export const FoxRunnerModal: React.FC<FoxRunnerModalProps> = ({ isOpen, onClose,
           </div>
         </div>
 
-        {/* 3D Three.js Screen, CRT Overlay, & Leaderboard Modal Overlay */}
-        <div className={`arcade-screen-wrap ${crtActive ? 'crt-active' : ''}`} style={{ position: 'relative' }}>
-          <div className="crt-overlay"></div>
+        {/* 3D Three.js Screen & Leaderboard Modal Overlay */}
+        <div className="arcade-screen-wrap" style={{ position: 'relative' }}>
           <FoxRunner3DCanvas
             onScoreUpdate={setScore}
             onHighScoreUpdate={(newHigh) => {
@@ -407,7 +386,6 @@ export const FoxRunnerModal: React.FC<FoxRunnerModalProps> = ({ isOpen, onClose,
             }}
             onLevelUpdate={setLevel}
             soundEnabled={soundEnabled}
-            crtActive={crtActive}
             isPaused={isPaused || isLeaderboardOpen}
             onGameStart={() => setIsGameOver(false)}
             onGameOver={() => {
@@ -717,21 +695,9 @@ export const FoxRunnerModal: React.FC<FoxRunnerModalProps> = ({ isOpen, onClose,
           )}
         </div>
 
-        {/* Footer controls & Keyboard/Touch hints */}
+        {/* Footer controls */}
         {!isLeaderboardOpen ? (
           <div className="game-cabinet-footer" style={{ flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-            <div className="game-keys-hint" style={{ fontSize: '10px', justifyContent: 'center' }}>
-              <span className="key-badge">A / ←</span>
-              <span className="key-badge">D / →</span>
-              <span className="hint-text">{lang === 'id' ? 'Jalur' : 'Lanes'}</span>
-              <span className="key-sep">•</span>
-              <span className="key-badge">SPACE / ↑</span>
-              <span className="hint-text">{lang === 'id' ? 'Lompat / Salto' : 'Jump / Somersault'}</span>
-              <span className="key-sep">•</span>
-              <span className="key-badge">P</span>
-              <span className="hint-text">{t.game_pause}</span>
-            </div>
-
             <div className="game-mobile-controls" style={{ display: 'flex', gap: '8px', justifyContent: 'center', width: '100%' }}>
               <button
                 type="button"

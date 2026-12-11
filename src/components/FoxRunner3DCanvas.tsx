@@ -6,7 +6,6 @@ interface FoxRunner3DCanvasProps {
   onHighScoreUpdate: (high: number) => void;
   onLevelUpdate: (level: number) => void;
   soundEnabled: boolean;
-  crtActive: boolean;
   isPaused: boolean;
   onGameStart: () => void;
   onGameOver: () => void;

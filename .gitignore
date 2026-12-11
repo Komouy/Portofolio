@@ -19,6 +19,8 @@ build/
 .env.development.local
 .env.test.local
 .env.production.local
+*-firebase-adminsdk-*.json
+projects.json
 
 # ---- Logs ----
 npm-debug.log*
