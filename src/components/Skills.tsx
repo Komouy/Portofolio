@@ -329,7 +329,7 @@ export const Skills: React.FC<SkillsProps> = ({ lang }) => {
         <div className="section-head reveal in-view">
           <div className="eyebrow">{t.skills_eyebrow}</div>
           <h2>{t.skills_title}</h2>
-          <p>{t.skills_sub}</p>
+          {t.skills_sub && <p>{t.skills_sub}</p>}
         </div>
 
         <div className="px-marquee-clip">

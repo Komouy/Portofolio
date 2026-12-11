@@ -19,8 +19,8 @@ export const Contact: React.FC<ContactProps> = ({ lang }) => {
 
   const getGreeting = (l: Language) => {
     return l === 'en'
-      ? "Hi! I'm KadalApi's AI assistant. Ask me anything about Dhaifan's skills, projects, pricing estimates, or send a consultation form straight to him."
-      : "Halo! Saya adalah AI asisten KadalApi. Tanyakan apa saja seputar keahlian, pengalaman, estimasi harga jasa, atau kirimkan form konsultasi langsung ke Dhaifan.";
+      ? "Hi, I'm KadalApi AI. Ask about skills, pricing, or request a direct consultation."
+      : "Halo, saya KadalApi AI. Tanyakan seputar layanan, estimasi harga, atau minta form kontak.";
   };
 
   useEffect(() => {
@@ -363,7 +363,7 @@ const ConsultationFormCard: React.FC<ConsultationFormCardProps> = ({ lang }) => 
           <svg className="cf-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
           </svg>
-          <h5>{isEn ? 'Consultation & Direct Inquiry Form' : 'Formulir Konsultasi & Tanya Langsung'}</h5>
+          <h5>{isEn ? 'Direct Consultation' : 'Konsultasi Langsung'}</h5>
         </div>
       </div>
 
@@ -428,7 +428,7 @@ const ConsultationFormCard: React.FC<ConsultationFormCardProps> = ({ lang }) => 
           <textarea
             className="cf-input cf-textarea"
             rows={3}
-            placeholder={isEn ? 'Describe your project or questions...' : 'Ceritakan ide, pertanyaan, atau kebutuhan project Anda...'}
+            placeholder={isEn ? 'Project summary or requirements...' : 'Ringkasan kebutuhan atau ide proyek...'}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             required

@@ -225,7 +225,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
           id={`${formId}-desc`}
           rows={3}
           maxLength={PROJECT_LIMITS.DESC_MAX + 20}
-          placeholder="Jelaskan fitur utama, masalah yang diselesaikan, dan teknologi inti..."
+          placeholder="Ringkasan fitur dan tujuan proyek..."
           value={description}
           aria-invalid={Boolean(errors.description)}
           aria-describedby={errors.description ? `${formId}-desc-err` : undefined}
@@ -300,7 +300,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
         <div className={`proj-tags-manager ${errors.tags ? 'proj-input-error' : ''}`}>
           <div className="proj-tags-chips-list">
             {tags.length === 0 ? (
-              <span className="proj-tag-empty-hint">Belum ada tag. Ketik di bawah lalu tekan Enter atau koma.</span>
+              <span className="proj-tag-empty-hint">Ketik tag lalu tekan Enter atau koma.</span>
             ) : (
               tags.map((t, tIdx) => (
                 <span key={`${t}-${tIdx}`} className="proj-tag-chip">

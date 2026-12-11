@@ -116,11 +116,11 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenArcade }) => {
 
     let text = lines[lineIdxRef.current];
     if (newCount >= 50) {
-      text = lang === 'en' ? `Bro hit ${newCount} clicks! Infinite aura gigachad!` : `Gokil wir! ${newCount} klik, jarinya dari vibranium?!`;
+      text = lang === 'en' ? `${newCount} clicks — unstoppable!` : `Gokil, ${newCount} klik tanpa jeda.`;
     } else if (newCount >= 25) {
-      text = lang === 'en' ? `${newCount} clicks?! Certified gaming demon!` : `Busett ${newCount} klik! Gacor parah no counter!`;
+      text = lang === 'en' ? `${newCount} clicks! Keep flipping.` : `Busett ${newCount} klik! Salto terus.`;
     } else if (newCount >= 10) {
-      text = lang === 'en' ? `Damn, ${newCount} clicks! Bro is locked in!` : `Udah ${newCount} klik nih, fiks gabut tapi keren abiez!`;
+      text = lang === 'en' ? `${newCount} clicks locked in.` : `Udah ${newCount} klik nih.`;
     }
 
     setDialogText(text);
@@ -202,7 +202,7 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenArcade }) => {
             className={`fox-stage ${saltoActive ? 'salto-active' : ''}`}
             id="foxStage"
             title="KadalApi Fox 3D — Klik untuk salto & kombo!"
-            style={{ width: 'clamp(300px, 32vw, 400px)', height: 'clamp(280px, 30vw, 370px)', position: 'relative' }}
+            style={{ position: 'relative' }}
           >
             <HeroVoxelFox3D isSalto={saltoActive} saltoTrigger={clickCount} onClick={handleFoxClick} />
 
@@ -214,7 +214,7 @@ export const Hero: React.FC<HeroProps> = ({ lang, onOpenArcade }) => {
             </div>
           </div>
 
-          <div style={{ width: '100%', maxWidth: '400px' }}>
+          <div className="hero-arcade-wrap">
             <button
               type="button"
               className="btn-hero-arcade magnetic"

@@ -1,0 +1,423 @@
+/* ==========================================================
+   RETRO PIXEL ARCADE GAME (FOX RUNNER: PIXEL DASH)
+   Design System: Anti-Slop Tactile Pixel Archetype (Orange & Ink)
+   ========================================================== */
+
+/* Game Modal Backdrop & Wrapper */
+.game-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 2vw, 24px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1), visibility 160ms;
+}
+.game-modal.active {
+  opacity: 1;
+  visibility: visible;
+}
+.game-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 13, 10, 0.82);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+/* Arcade Cabinet Shell */
+.game-cabinet {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 820px;
+  background: var(--cream);
+  border: 4px solid var(--ink);
+  box-shadow: 8px 8px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: scale(0.95);
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.game-modal.active .game-cabinet {
+  transform: scale(1);
+}
+[data-theme="dark"] .game-cabinet {
+  background: #181512;
+  border-color: var(--orange);
+  box-shadow: 8px 8px 0 #000;
+}
+
+/* Cabinet Header */
+.game-cabinet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--orange);
+  color: #ffffff;
+  padding: 10px 14px;
+  border-bottom: 3px solid var(--ink);
+}
+.game-title-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--px-font);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.arcade-head-icon {
+  width: 18px;
+  height: 18px;
+}
+.game-cabinet-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.game-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 2px 8px;
+  background: var(--white);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-family: var(--px-font);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 60ms ease-out, box-shadow 60ms ease-out, background 100ms;
+}
+.game-tool-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.game-tool-btn:hover {
+  background: var(--gray-100);
+}
+.game-tool-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.game-tool-btn:active,
+.game-tool-btn[aria-pressed="true"] {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+  background: var(--orange-mist);
+}
+.game-tool-btn.game-close-btn {
+  background: #EF4444;
+  color: #ffffff;
+}
+.game-tool-btn.game-close-btn:hover {
+  background: #DC2626;
+}
+
+/* Sound Icon Toggle */
+#gameSoundToggle .sound-off-ic {
+  display: none;
+}
+#gameSoundToggle.muted .sound-on-ic {
+  display: none;
+}
+#gameSoundToggle.muted .sound-off-ic {
+  display: block;
+}
+
+/* Retro Arcade HUD Bar */
+.game-hud-bar,
+.game-hud {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 8px !important;
+  padding: 8px 12px !important;
+  background: #14110d !important;
+  border-bottom: 2.5px solid var(--ink) !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+}
+
+[data-theme="dark"] .game-hud-bar,
+[data-theme="dark"] .game-hud {
+  background: #0f0c09 !important;
+  border-color: #2e281f !important;
+}
+
+.game-hud-card,
+.hud-item {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: #1e1913 !important;
+  border: 1.5px solid #362e22 !important;
+  padding: 5px 6px !important;
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 1px 1px 0 #000000 !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease !important;
+}
+
+.game-hud-card.hud-card-player,
+.hud-item:first-child {
+  cursor: pointer !important;
+}
+
+.game-hud-card.hud-card-player:hover,
+.hud-item:first-child:hover {
+  background: #282119 !important;
+  border-color: var(--orange) !important;
+}
+
+.game-hud-tag-lbl,
+.hud-label {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  font-family: var(--px-font, 'Silkscreen', monospace) !important;
+  font-size: 8.5px !important;
+  color: #8f8574 !important;
+  letter-spacing: 0.06em !important;
+  line-height: 1 !important;
+  margin-bottom: 3px !important;
+  text-transform: uppercase !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  max-width: 100% !important;
+}
+
+.game-hud-val,
+.hud-val {
+  font-family: 'Silkscreen', monospace !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  line-height: 1.15 !important;
+  font-variant-numeric: tabular-nums !important;
+  letter-spacing: 0.05em !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  max-width: 100% !important;
+}
+
+/* Color coding for arcade meters */
+.game-hud-val.val-player {
+  color: #38bdf8 !important;
+  font-size: 13px !important;
+}
+
+.game-hud-val.val-score {
+  color: #fb923c !important;
+  text-shadow: 0 0 8px rgba(251, 146, 60, 0.35) !important;
+}
+
+.game-hud-val.val-best {
+  color: #facc15 !important;
+  text-shadow: 0 0 8px rgba(250, 204, 21, 0.35) !important;
+}
+
+.game-hud-val.val-level,
+.hud-lvl {
+  color: #4ade80 !important;
+  text-shadow: 0 0 8px rgba(74, 222, 128, 0.35) !important;
+  font-size: 14px !important;
+}
+
+@media (max-width: 520px) {
+  .game-hud-bar,
+  .game-hud {
+    gap: 4px !important;
+    padding: 6px 6px !important;
+  }
+  .game-hud-card,
+  .hud-item {
+    padding: 4px 3px !important;
+  }
+  .game-hud-tag-lbl,
+  .hud-label {
+    font-size: 7.5px !important;
+    gap: 2px !important;
+  }
+  .game-hud-val,
+  .hud-val {
+    font-size: 12px !important;
+  }
+  .game-hud-val.val-player {
+    font-size: 10.5px !important;
+  }
+  .game-hud-val.val-level,
+  .hud-lvl {
+    font-size: 11.5px !important;
+  }
+}
+
+/* Arcade Screen Wrapper & Canvas */
+.arcade-screen-wrap {
+  position: relative;
+  width: 100%;
+  background: #110e0b;
+  overflow: hidden;
+  border-bottom: 3px solid var(--ink);
+  touch-action: manipulation;
+}
+#foxRunnerCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Cabinet Footer Controls */
+.game-cabinet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--cream);
+  gap: 12px;
+}
+[data-theme="dark"] .game-cabinet-footer {
+  background: #181512;
+}
+.game-keys-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--px-font);
+  font-size: 10px;
+  color: var(--gray-600);
+  flex-wrap: wrap;
+}
+[data-theme="dark"] .game-keys-hint {
+  color: #a89f91;
+}
+.key-badge {
+  display: inline-block;
+  background: var(--ink);
+  color: #ffffff;
+  padding: 2px 6px;
+  font-size: 9px;
+  font-weight: 700;
+  box-shadow: 1px 1px 0 rgba(0,0,0,0.3);
+}
+[data-theme="dark"] .key-badge {
+  background: #28211a;
+  border: 1px solid var(--orange);
+}
+.key-sep {
+  opacity: 0.4;
+}
+.game-mobile-controls {
+  display: none;
+  width: 100%;
+}
+.game-jump-pad {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  background: var(--orange);
+  color: #ffffff;
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  font-family: var(--px-font);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 60ms ease-out, box-shadow 60ms ease-out;
+}
+.game-jump-pad:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+[data-theme="dark"] .game-jump-pad {
+  box-shadow: 4px 4px 0 #000;
+}
+
+@media (max-width: 768px) {
+  .game-keys-hint {
+    display: none;
+  }
+  .game-mobile-controls {
+    display: block;
+  }
+  .game-cabinet-footer {
+    padding: 8px 12px;
+  }
+}
+
+/* Fallback cover untuk proyek otomatis tanpa gambar lokal */
+.proj-thumb-pixel-cover {
+  width: 100%;
+  height: 100%;
+  background: repeating-linear-gradient(45deg, var(--gray-100) 0 10px, var(--white) 10px 20px);
+  border: 2px solid var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+}
+[data-theme="dark"] .proj-thumb-pixel-cover {
+  background: repeating-linear-gradient(45deg, #1f1b15 0 10px, #181410 10px 20px);
+  border-color: var(--orange);
+}
+.proj-thumb-pixel-cover .pixel-cover-badge {
+  font-family: var(--px-font);
+  font-size: 11px;
+  background: var(--orange);
+  color: #ffffff;
+  padding: 3px 8px;
+  border: 1px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  text-transform: uppercase;
+}
+.proj-thumb-pixel-cover .pixel-cover-name {
+  font-family: 'Silkscreen', monospace;
+  font-size: 14px;
+  color: var(--ink);
+  font-weight: 700;
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-theme="dark"] .proj-thumb-pixel-cover .pixel-cover-name {
+  color: #ffffff;
+}
+
+
+@media (max-width: 400px) {
+  .game-hud-bar,
+  .game-hud {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 6px !important;
+  }
+}
+@media (max-width: 600px) {
+  .game-jump-pad {
+    min-height: 48px !important;
+  }
+}

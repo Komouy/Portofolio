@@ -63,6 +63,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   const [editingProjId, setEditingProjId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [isFootMenuOpen, setIsFootMenuOpen] = useState(false);
+  const [showCloudHelp, setShowCloudHelp] = useState(false);
   const [activeQuery, setActiveQuery] = useState('');
 
   // Inline Change PIN panel state
@@ -151,6 +153,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       setEditingProjId(null);
       setConfirmDeleteId(null);
       setConfirmReset(false);
+      setIsFootMenuOpen(false);
       setIsPinPanelOpen(false);
       setPinPanelError('');
       setOldPin('');
@@ -684,7 +687,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   setConfirmDeleteId(null);
                 }}
               >
-                Proyek Aktif ({projects.length})
+                Aktif ({projects.length})
               </button>
               <button
                 type="button"
@@ -694,7 +697,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   setEditingProjId(null);
                 }}
               >
-                Pilih dari GitHub
+                GitHub
               </button>
               <button
                 type="button"
@@ -704,7 +707,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   setEditingProjId(null);
                 }}
               >
-                + Tambah Manual
+                + Manual
               </button>
             </div>
 
@@ -713,14 +716,30 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
               {/* Firebase Cloud Auth Bar */}
               {firebaseReady && (
                 <div className="proj-inline-panel" style={{ marginBottom: '4px', padding: '10px 12px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <div style={{ fontFamily: 'var(--px-font)', fontSize: '9.5px', color: fbUserEmail ? '#16a34a' : 'var(--orange-deep)' }}>
-                      {fbUserEmail ? `CLOUD AUTH: ${fbUserEmail}` : 'CLOUD AUTH: BELUM LOGIN GOOGLE'}
+                  <div className="proj-cloud-auth-row">
+                    <div className="proj-cloud-auth-top">
+                      <div className="proj-cloud-auth-status" style={{ color: fbUserEmail ? '#16a34a' : 'var(--orange-deep)' }}>
+                        {fbUserEmail ? `CLOUD: ${fbUserEmail}` : 'CLOUD: BELUM LOGIN'}
+                      </div>
+                      <button
+                        type="button"
+                        className="proj-help-btn"
+                        aria-label="Info Cloud Auth"
+                        aria-expanded={showCloudHelp}
+                        onClick={() => setShowCloudHelp((prev) => !prev)}
+                      >
+                        ?
+                      </button>
                     </div>
+                    {showCloudHelp && (
+                      <div className="proj-help-tip">
+                        Login Google mengunci penulisan data ke Firestore agar hanya akun pemilik yang dapat memublikasikan perubahan.
+                      </div>
+                    )}
                     {fbUserEmail ? (
                       <button
                         type="button"
-                        className="proj-btn-action proj-btn-sm"
+                        className="proj-btn-action proj-btn-sm proj-btn-block"
                         disabled={fbAuthBusy}
                         onClick={() => void handleGoogleLogout()}
                       >
@@ -729,7 +748,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     ) : (
                       <button
                         type="button"
-                        className="proj-btn-action proj-btn-primary proj-btn-sm"
+                        className="proj-btn-action proj-btn-primary proj-btn-sm proj-btn-block"
                         disabled={fbAuthBusy}
                         onClick={() => void handleGoogleLogin()}
                       >
@@ -821,7 +840,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       </svg>
                       <span>DAFTAR PROYEK AKTIF ({projects.length})</span>
                     </div>
-                    <button type="button" className="proj-btn-action" onClick={() => setActiveTab('create')}>
+                    <button type="button" className="proj-btn-action proj-btn-block" onClick={() => setActiveTab('create')}>
                       + Tambah Proyek
                     </button>
                   </div>
@@ -983,7 +1002,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       </svg>
                       <span>REPOSITORI PUBLIK GITHUB (@Komouy)</span>
                     </div>
-                    <button type="button" className="proj-btn-action" onClick={() => void fetchGitHub(true)} disabled={ghLoading}>
+                    <button type="button" className="proj-btn-action proj-btn-block" onClick={() => void fetchGitHub(true)} disabled={ghLoading}>
                       {ghLoading ? 'Memuat...' : 'Segarkan Data'}
                     </button>
                   </div>
@@ -1087,46 +1106,24 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
               )}
             </div>
 
-            {/* Footer */}
-            <div className="proj-manager-foot">
-              <div style={{ fontFamily: 'var(--px-font)', fontSize: '9.5px', color: storageNearLimit ? '#dc2626' : 'var(--gray-600)' }}>
-                {isFirebaseConfigured() ? 'Cloud: Firebase Aktif' : 'Penyimpanan: Lokal'} · {formatBytes(storageBytes)} / {formatBytes(PROJECT_LIMITS.STORAGE_SOFT_LIMIT_BYTES)}
-              </div>
-              <div className="proj-manager-foot-actions">
+            {/* Collapsible Utilities Drawer */}
+            {isFootMenuOpen && (
+              <div className="proj-foot-drawer">
                 <button
                   type="button"
                   className="proj-btn-action"
                   onClick={() => {
                     setIsPinPanelOpen((prev) => !prev);
                     setConfirmReset(false);
+                    setIsFootMenuOpen(false);
                   }}
-                  title="Ubah PIN akses admin"
                 >
                   {isPinPanelOpen ? 'Tutup Form PIN' : 'Ganti PIN'}
                 </button>
-                {confirmReset ? (
-                  <span className="proj-inline-confirm">
-                    <button type="button" className="proj-btn-action proj-btn-delete" onClick={handleConfirmReset}>
-                      Konfirmasi Reset
-                    </button>
-                    <button type="button" className="proj-btn-action" onClick={() => setConfirmReset(false)}>
-                      Batal
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="proj-btn-action"
-                    onClick={() => setConfirmReset(true)}
-                    title="Kembalikan ke proyek bawaan"
-                  >
-                    Reset ke Bawaan
-                  </button>
-                )}
-                <button type="button" className="proj-btn-action" onClick={handleDownloadBackup} title="Unduh file backup proyek (.json)">
+                <button type="button" className="proj-btn-action" onClick={handleDownloadBackup}>
                   Unduh Backup
                 </button>
-                <label className="proj-btn-action" title="Pulihkan proyek dari file backup (.json)" style={{ cursor: 'pointer' }}>
+                <label className="proj-btn-action" style={{ cursor: 'pointer' }}>
                   <span>Impor Backup</span>
                   <input
                     type="file"
@@ -1139,8 +1136,42 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     }}
                   />
                 </label>
-                <button type="button" className="proj-btn-action" onClick={handleExportJson} title="Salin data proyek JSON">
+                <button type="button" className="proj-btn-action" onClick={handleExportJson}>
                   Salin JSON
+                </button>
+                {confirmReset ? (
+                  <div className="proj-inline-confirm" style={{ gridColumn: '1 / -1' }}>
+                    <button type="button" className="proj-btn-action proj-btn-delete" style={{ flex: 1 }} onClick={handleConfirmReset}>
+                      Ya, Reset Bawaan
+                    </button>
+                    <button type="button" className="proj-btn-action" style={{ flex: 1 }} onClick={() => setConfirmReset(false)}>
+                      Batal
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="proj-btn-action" onClick={() => setConfirmReset(true)}>
+                    Reset Bawaan
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Footer */}
+            <div className="proj-manager-foot">
+              <div className="proj-manager-foot-status" style={{ color: storageNearLimit ? '#dc2626' : undefined }}>
+                {isFirebaseConfigured() ? 'Cloud: Firebase' : 'Lokal'} · {formatBytes(storageBytes)}
+              </div>
+              <div className="proj-manager-foot-actions">
+                <button
+                  type="button"
+                  className="proj-btn-action"
+                  aria-expanded={isFootMenuOpen}
+                  onClick={() => {
+                    setIsFootMenuOpen((prev) => !prev);
+                    setConfirmReset(false);
+                  }}
+                >
+                  {isFootMenuOpen ? 'Opsi' : 'Opsi'}
                 </button>
                 <button
                   type="button"

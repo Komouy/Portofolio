@@ -15,7 +15,7 @@ export const Experience: React.FC<ExperienceProps> = ({ lang }) => {
         <div className="section-head reveal in-view">
           <div className="eyebrow">{t.exp_eyebrow}</div>
           <h2>{t.exp_title}</h2>
-          <p>{t.exp_sub}</p>
+          {t.exp_sub && <p>{t.exp_sub}</p>}
         </div>
 
         <div className="timeline">

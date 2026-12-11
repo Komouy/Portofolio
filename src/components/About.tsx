@@ -54,12 +54,10 @@ export const About: React.FC<AboutProps> = ({ lang }) => {
       <div className="container about-grid">
         <div className="about-copy reveal in-view">
           <div className="eyebrow">{t.about_eyebrow}</div>
-          <h2 style={{ fontSize: 'clamp(28px,3.4vw,36px)', fontWeight: 700, marginBottom: '18px' }}>
-            {t.about_title}
-          </h2>
+          <h2>{t.about_title}</h2>
           <p>{t.about_p1}</p>
-          <p>{t.about_p2}</p>
-          <p>{t.about_p3}</p>
+          {t.about_p2 && <p>{t.about_p2}</p>}
+          {t.about_p3 && <p>{t.about_p3}</p>}
         </div>
 
         <div className="stat-grid">
