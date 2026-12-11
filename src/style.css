@@ -224,10 +224,10 @@ img[loading="lazy"]{content-visibility:auto;}
   .nav-toggle.open span::before{transform:rotate(45deg); top:0;}
   .nav-toggle.open span::after{transform:rotate(-45deg); top:0;}
 
-  @media (max-width:890px){
+  @media (max-width:1080px){
     .navbar-wrap{top:14px; padding:0 14px;}
-    .navbar{padding:6px 6px 6px 16px; gap:6px; border-radius:22px;}
-    .nav-logo{font-size:16px; margin-right:auto; gap:8px;}
+    .navbar{padding:6px 8px 6px 14px; gap:6px; border-radius:22px; width:100%; justify-content:space-between;}
+    .nav-logo{font-size:15.5px; margin-right:auto; gap:8px; flex-shrink:0;}
     .nav-logo .dot{width:8px; height:8px;}
     .nav-logo-img{width:28px !important; height:28px !important;}
     .lang-switch{margin-left:auto; margin-right:2px; padding:3px; flex-shrink:0;}
@@ -239,7 +239,7 @@ img[loading="lazy"]{content-visibility:auto;}
     .nav-toggle span{width:20px; height:2px;}
     .nav-toggle span::before,.nav-toggle span::after{width:20px; height:2px;}
     .nav-links{
-      position:fixed; top:78px; left:20px; right:auto; width:fit-content; min-width:220px; max-width:calc(100vw - 40px);
+      position:fixed; top:76px; left:16px; right:16px; width:auto; min-width:0; max-width:calc(100vw - 32px);
       flex-direction:column; align-items:flex-start; gap:4px;
       background:rgba(255,255,255,0.97); backdrop-filter:blur(24px);
       border-radius:22px; padding:14px; box-shadow:0 20px 50px -15px rgba(21,19,15,0.25);
@@ -249,7 +249,7 @@ img[loading="lazy"]{content-visibility:auto;}
     }
     .nav-links.open{opacity:1; pointer-events:auto; transform:translateY(0);}
     .nav-links li{width:100%;}
-    .nav-links a{padding:10px 18px; font-size:15.5px; width:100%; border-radius:999px;}
+    .nav-links a{padding:10px 16px; font-size:15px; width:100%; border-radius:999px;}
     .nav-cta{display:none;}
     .nav-toggle{display:flex;}
   }
@@ -841,19 +841,13 @@ img[loading="lazy"]{content-visibility:auto;}
     display: none;
   }
 
-  @media (max-width: 890px) {
-    section { padding: 84px 0; }
-    .hero { padding-top: 130px; padding-bottom: 50px; }
-    .hero-copy h1 { font-size: clamp(32px, 7vw, 44px); }
+  @media (max-width: 1080px) {
+    section { padding: 80px 0; }
+    .hero { padding-top: 120px; padding-bottom: 48px; }
+    .hero-copy h1 { font-size: clamp(28px, 6.2vw, 44px); }
     .hero-copy p.sub { font-size: 15.5px; margin-top: 16px; }
     .hero-actions { gap: 10px; margin-top: 28px; }
     .btn { padding: 13px 22px; font-size: 13.5px; }
-
-    /* Mobile Navbar adjustment - ramping, tinggi dipendekkan */
-    .navbar { padding: 6px 6px 6px 16px; gap: 8px; border-radius: 22px; }
-    .nav-logo { font-size: 16px; margin-right: 10px; gap: 8px; }
-    .nav-logo-img { width: 28px; height: 28px; }
-    .lang-switch { margin-left: 6px; margin-right: 4px; padding: 3px; }
 
     /* Stat grid on tablet/mobile */
     .stat-grid { gap: 10px; }

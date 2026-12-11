@@ -371,7 +371,7 @@ footer{border-top:var(--px-border);}
 .chat-send{border:var(--px-border) !important; border-radius:0 !important; box-shadow:var(--px-shadow-sm);}
 .chat-setup input{border:var(--px-border) !important; border-radius:0 !important;}
 .chat-setup-btn{border:var(--px-border) !important; border-radius:0 !important; box-shadow:var(--px-shadow-sm);}
-@media (max-width:890px){
+@media (max-width:1080px){
   .nav-links{border:var(--px-border) !important; border-radius:0 !important; box-shadow:6px 6px 0 var(--ink) !important; background:var(--white) !important; backdrop-filter:none !important;}
 }
 @media (max-width:980px){
@@ -437,7 +437,7 @@ footer{border-top:var(--px-border);}
   .stat-card{padding:clamp(12px, 3vw, 18px) 6px !important;}
   .px-loader-box{padding:24px 20px !important;}
 }
-@media (max-width:580px){.chat-panel{border-left:none !important; border-right:none !important; border-bottom:none !important;} .chat-header{border-radius:0 !important;} .nav-links a{font-size:19px !important;}}
+@media (max-width:580px){.chat-panel{border-left:none !important; border-right:none !important; border-bottom:none !important;} .chat-header{border-radius:0 !important;} .nav-links a{font-size:14px !important; padding:10px 14px !important;}}
 [data-theme="dark"] .navbar{background:#1c1914 !important; box-shadow:4px 4px 0 #000 !important;}
 [data-theme="dark"] .theme-toggle,[data-theme="dark"] .nav-toggle,[data-theme="dark"] .lang-switch{background:#242019;}
 [data-theme="dark"] .stat-card,[data-theme="dark"] .skill-card,[data-theme="dark"] .proj-card,[data-theme="dark"] .chat-panel,[data-theme="dark"] .form-card,[data-theme="dark"] .contact-wrap{box-shadow:6px 6px 0 #000 !important;}
@@ -509,7 +509,7 @@ footer{border-top:var(--px-border);}
 .nav-cta:hover{transform:translate(-2px,-2px) !important; box-shadow:4px 4px 0 var(--ink) !important; background:var(--orange-deep) !important; color:#ffffff !important;}
 [data-theme="dark"] .nav-cta{background:var(--orange) !important; color:#ffffff !important; border:2px solid #000000 !important; box-shadow:2px 2px 0 #000000 !important;}
 [data-theme="dark"] .nav-cta:hover{background:var(--orange-deep) !important; color:#ffffff !important; box-shadow:4px 4px 0 var(--orange) !important;}
-@media (max-width:890px){
+@media (max-width:1080px){
   .nav-cta{display:none !important;}
 }
 .nav-toggle{border:var(--px-border); border-radius:0 !important; background:var(--white);}
@@ -3272,7 +3272,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
    DESKTOP & CONTAINER ALIGNMENT GUARD
    Pastikan .container dan .navbar rapi, terpusat, dan proporsional di desktop
    ========================================================================== */
-@media (min-width: 891px) {
+@media (min-width: 1081px) {
   .navbar-wrap {
     display: flex !important;
     justify-content: center !important;
@@ -3281,31 +3281,37 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
     box-sizing: border-box !important;
   }
   .navbar {
-    width: auto !important;
+    width: 100% !important;
     max-width: min(1180px, calc(100vw - 2 * var(--px-gutter))) !important;
-    justify-content: center !important;
+    justify-content: space-between !important;
     align-items: center !important;
-    gap: 10px !important;
-    padding: 9px 16px 9px 22px !important;
+    gap: clamp(6px, 0.8vw, 12px) !important;
+    padding: 8px clamp(12px, 1.4vw, 20px) !important;
     box-sizing: border-box !important;
     flex-wrap: nowrap !important;
   }
-}
-@media (min-width: 1060px) {
-  .navbar {
-    gap: 12px !important;
-    padding: 10px 18px 10px 24px !important;
+  .nav-logo {
+    flex-shrink: 0 !important;
+    margin-right: 4px !important;
+    white-space: nowrap !important;
+  }
+  .nav-links {
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+    min-width: 0 !important;
+    gap: clamp(2px, 0.35vw, 6px) !important;
   }
   .nav-links a {
-    font-size: 13px !important;
-    padding: 8px 14px !important;
+    font-size: clamp(11px, 0.85vw, 12.5px) !important;
+    padding: 7px clamp(7px, 0.85vw, 12px) !important;
   }
   .nav-cta {
-    font-size: 12px !important;
-    padding: 9px 18px !important;
+    font-size: clamp(10.5px, 0.85vw, 12px) !important;
+    padding: 8px clamp(12px, 1.1vw, 16px) !important;
+    margin-left: 2px !important;
   }
 }
-@media (max-width: 890px) {
+@media (max-width: 1080px) {
   .navbar-wrap {
     padding: 0 var(--px-gutter) !important;
     width: 100% !important;
@@ -3318,6 +3324,26 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
+    padding: 7px 10px 7px 14px !important;
+    gap: 6px !important;
+  }
+  .nav-logo {
+    font-size: clamp(14px, 3.6vw, 16px) !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+  .nav-links {
+    top: 72px !important;
+    left: var(--px-gutter) !important;
+    right: var(--px-gutter) !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+  .nav-links a {
+    font-size: 14px !important;
+    padding: 10px 14px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
   }
 }
 
@@ -3558,5 +3584,69 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 @media (max-width: 640px) {
   .proj-form-grid-3col {
     grid-template-columns: 1fr;
+  }
+}
+
+
+/* ==========================================================================
+   GLOBAL RESPONSIVE UI/UX POLISH (MOBILE & DESKTOP SIZE + POSITION)
+   ========================================================================== */
+section {
+  padding: clamp(56px, 6.5vw, 100px) 0 !important;
+}
+.section-head {
+  margin-bottom: clamp(24px, 3.2vw, 44px) !important;
+}
+.hero {
+  padding-top: clamp(96px, 10vw, 134px) !important;
+  padding-bottom: clamp(40px, 5vw, 68px) !important;
+}
+.hero-copy h1 {
+  font-size: clamp(26px, 4.1vw, 54px) !important;
+  line-height: 1.15 !important;
+  overflow-wrap: break-word;
+}
+@media (max-width: 980px) {
+  .hero-inner {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 28px !important;
+  }
+  .hero-visual {
+    order: -1 !important;
+    width: 100% !important;
+    align-items: center !important;
+  }
+  .fox-stage {
+    width: min(330px, 86vw) !important;
+    height: auto !important;
+    aspect-ratio: 48 / 40 !important;
+    margin: 0 auto !important;
+  }
+  .hero-visual > div:last-child {
+    max-width: min(330px, 86vw) !important;
+    margin: 0 auto !important;
+  }
+}
+@media (max-width: 580px) {
+  .stat-num {
+    font-size: clamp(20px, 5.5vw, 28px) !important;
+  }
+  .stat-label {
+    font-size: clamp(9.5px, 2.5vw, 11.5px) !important;
+  }
+  .contact-wrap,
+  .form-card,
+  .clink {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    word-break: break-word;
+  }
+  .back-to-top {
+    bottom: calc(var(--px-gutter) + 58px) !important;
+  }
+  footer {
+    padding-bottom: 84px !important;
   }
 }

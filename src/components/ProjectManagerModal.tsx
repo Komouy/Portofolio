@@ -19,6 +19,7 @@ import {
   parseImportedProjectsJson
 } from '../utils/projectValidation';
 import {
+  getCurrentFirebaseUser,
   isFirebaseConfigured,
   saveProjectsToFirebase,
   signInAdminWithGoogle,
@@ -211,7 +212,19 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       setAuthError('');
       onCloseAuth();
       onUnlock?.();
-      showToast('Akses pemilik terverifikasi.');
+
+      if (firebaseReady && !getCurrentFirebaseUser()) {
+        setFbAuthBusy(true);
+        const ghAuthRes = await signInAdminWithGoogle();
+        setFbAuthBusy(false);
+        if (ghAuthRes.ok) {
+          showToast(`Akses terverifikasi & Cloud Auth aktif (${ghAuthRes.email || 'Admin'}).`);
+        } else {
+          showToast('PIN terverifikasi. Klik "Login Google (Publish)" untuk sinkronisasi cloud.');
+        }
+      } else {
+        showToast('Akses pemilik terverifikasi.');
+      }
     } else {
       const lockedDuration = recordFailedAttempt();
       const attempts = getFailedAttempts() || 1;

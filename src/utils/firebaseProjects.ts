@@ -59,6 +59,10 @@ function getFirebaseAuth(): Auth | null {
   return cachedAuth;
 }
 
+export function getCurrentFirebaseUser(): User | null {
+  return getFirebaseAuth()?.currentUser ?? null;
+}
+
 export function subscribeFirebaseAuth(callback: (user: User | null) => void): () => void {
   const auth = getFirebaseAuth();
   if (!auth) {
